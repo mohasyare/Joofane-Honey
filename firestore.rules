@@ -1,0 +1,150 @@
+rules_version = '2';
+// JOOFANE MARKETPLACE — security rules
+// Every business can only read/write its OWN shop, listings and orders.
+// Payments can only be marked "paid" by the server (Cloud Functions) or,
+// for mobile money / cash on delivery, by the shop that received the money.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function myRole() {
+      return exists(/databases/$(db)/documents/users/$(me()))
+        ? get(/databases/$(db)/documents/users/$(me())).data.role : 'none';
+    }
+    function isAdmin() { return signedIn() && myRole() == 'admin'; }
+    function shopDoc(id) { return get(/databases/$(db)/documents/shops/$(id)); }
+    function ownsShop(id) { return signedIn() && exists(/databases/$(db)/documents/shops/$(id)) && shopDoc(id).data.ownerId == me(); }
+    function shopActive(id) { return shopDoc(id).data.status == 'active'; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function autoApprove() {
+      return exists(/databases/$(db)/documents/settings/platform)
+        && get(/databases/$(db)/documents/settings/platform).data.get('autoApprove', false) == true;
+    }
+
+    // ---------- people ----------
+    match /users/{uid} {
+      allow read: if signedIn() && (me() == uid || isAdmin());
+      allow create: if signedIn() && me() == uid && request.resource.data.role == 'customer';
+      allow update: if isAdmin() || (signedIn() && me() == uid && (
+          request.resource.data.role == resource.data.role ||
+          (resource.data.role == 'customer' && request.resource.data.role == 'seller')));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- businesses ----------
+    match /shops/{shopId} {
+      allow read: if resource.data.status == 'active' || (signedIn() && resource.data.ownerId == me()) || isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.ownerId == me()
+        && (request.resource.data.status == 'pending' || (request.resource.data.status == 'active' && autoApprove()))
+        && request.resource.data.name is string && request.resource.data.name.size() > 1 && request.resource.data.name.size() < 80;
+      allow update: if isAdmin() || (signedIn() && resource.data.ownerId == me()
+        && !changed().hasAny(['ownerId', 'status', 'createdAt']));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- products & services ----------
+    match /listings/{id} {
+      allow read: if resource.data.status == 'active' || (signedIn() && resource.data.ownerId == me()) || isAdmin();
+      allow create: if (isAdmin() || (ownsShop(request.resource.data.shopId) && shopActive(request.resource.data.shopId)))
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 140
+        && request.resource.data.price is number && request.resource.data.price >= 0
+        && request.resource.data.views == 0;
+      allow update: if isAdmin()
+        || (ownsShop(resource.data.shopId) && !changed().hasAny(['shopId', 'ownerId', 'views', 'createdAt']))
+        // anyone may add exactly one view
+        || (changed().hasOnly(['views']) && request.resource.data.views == resource.data.get('views', 0) + 1);
+      allow delete: if isAdmin() || ownsShop(resource.data.shopId);
+    }
+
+    // ---------- orders ----------
+    match /orders/{id} {
+      allow read: if signedIn() && (resource.data.buyerId == me() || resource.data.sellerId == me() || isAdmin());
+      allow create: if signedIn()
+        && request.resource.data.buyerId == me()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.paymentStatus in ['unpaid', 'pending_verification']
+        && shopActive(request.resource.data.shopId)
+        && request.resource.data.sellerId == shopDoc(request.resource.data.shopId).data.ownerId
+        && request.resource.data.items is list && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 50
+        && request.resource.data.total is number && request.resource.data.total > 0;
+      allow update: if isAdmin()
+        // the shop: progress, delivery details; may confirm money it received by mobile money / cash
+        || (ownsShop(resource.data.shopId)
+            && changed().hasOnly(['status', 'history', 'delivery', 'sellerNote', 'paymentStatus', 'updatedAt'])
+            && (!changed().hasAny(['paymentStatus']) || resource.data.payment.method in ['evc', 'zaad', 'sahal', 'waafi', 'cod']))
+        // the buyer: cancel while still pending
+        || (signedIn() && resource.data.buyerId == me() && resource.data.status == 'pending'
+            && changed().hasOnly(['status', 'history', 'updatedAt']) && request.resource.data.status == 'cancelled');
+      allow delete: if isAdmin();
+    }
+
+    // ---------- service requests (customer → shop quote) ----------
+    match /requests/{id} {
+      allow read: if signedIn() && (resource.data.buyerId == me() || resource.data.sellerId == me() || isAdmin());
+      allow create: if signedIn() && request.resource.data.buyerId == me()
+        && request.resource.data.status == 'new'
+        && shopActive(request.resource.data.shopId)
+        && request.resource.data.sellerId == shopDoc(request.resource.data.shopId).data.ownerId
+        && request.resource.data.details is string && request.resource.data.details.size() <= 3000;
+      allow update: if isAdmin()
+        || (signedIn() && resource.data.sellerId == me() && changed().hasOnly(['status', 'quote', 'updatedAt'])
+            && request.resource.data.status in ['quoted', 'declined', 'in_progress', 'done'])
+        || (signedIn() && resource.data.buyerId == me() && changed().hasOnly(['status', 'updatedAt'])
+            && request.resource.data.status in ['accepted', 'cancelled']);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- calendar reminders (private) ----------
+    match /reminders/{id} {
+      allow read, delete: if signedIn() && resource.data.uid == me();
+      allow create, update: if signedIn() && request.resource.data.uid == me()
+        && request.resource.data.title is string && request.resource.data.title.size() <= 200;
+    }
+
+    // ---------- visitor counters: +1 only ----------
+    match /stats/{doc} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['count']) && request.resource.data.count == 1;
+      allow update: if changed().hasOnly(['count']) && request.resource.data.count == resource.data.count + 1;
+      allow delete: if isAdmin();
+    }
+
+    // ---------- ads: everyone sees them; anyone may add exactly one view or click ----------
+    match /ads/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+      allow update: if isAdmin() || (changed().hasOnly(['views']) && request.resource.data.views == resource.data.get('views', 0) + 1)
+        || (changed().hasOnly(['clicks']) && request.resource.data.clicks == resource.data.get('clicks', 0) + 1);
+    }
+
+    // ---------- product reviews ----------
+    match /reviews/{id} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.uid == me()
+        && request.resource.data.rating is int && request.resource.data.rating >= 1 && request.resource.data.rating <= 5
+        && request.resource.data.text is string && request.resource.data.text.size() <= 1000;
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == me());
+    }
+
+    // ---------- discount coupons: anyone can look up one code; only admins list or change ----------
+    match /coupons/{code} { allow get: if true; allow list, write: if isAdmin(); }
+
+    // ---------- admin activity log ----------
+    match /logs/{id} {
+      allow read: if isAdmin();
+      allow create: if signedIn() && (isAdmin() || myRole() == 'seller') && request.resource.data.uid == me();
+    }
+
+    // ---------- platform settings ----------
+    match /settings/{doc} { allow read: if true; allow write: if isAdmin(); }
+
+    // ---------- payments log: server only ----------
+    match /payments/{id} { allow read: if isAdmin(); allow write: if false; }
+
+    // ---------- OLD Joofane store data: kept readable, admin-only writes ----------
+    // If your old app needs other collections, add their old rules here so nothing breaks.
+    match /products/{id} { allow read: if true; allow write: if isAdmin(); }
+  }
+}

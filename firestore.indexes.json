@@ -1,0 +1,15 @@
+{
+  "indexes": [
+    { "collectionGroup": "listings", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "shopId", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" } ] }
+,
+    { "collectionGroup": "listings", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "shopId", "order": "ASCENDING" }, { "fieldPath": "ownerId", "order": "ASCENDING" } ] },
+    { "collectionGroup": "orders", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "sellerId", "order": "ASCENDING" }, { "fieldPath": "shopId", "order": "ASCENDING" } ] }
+,
+    { "collectionGroup": "requests", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "sellerId", "order": "ASCENDING" }, { "fieldPath": "shopId", "order": "ASCENDING" } ] }
+  ],
+  "fieldOverrides": []
+}
