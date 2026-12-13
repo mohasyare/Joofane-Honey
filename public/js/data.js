@@ -170,23 +170,26 @@ class FirebaseBackend {
     this.app = app.initializeApp(firebaseConfig);
     if (appCheckSiteKey) { const ac = await import(CDN + 'firebase-app-check.js'); ac.initializeAppCheck(this.app, { provider: new ac.ReCaptchaV3Provider(appCheckSiteKey), isTokenAutoRefreshEnabled: true }); }
     this.auth = auth.getAuth(this.app);
-    this.db = fs.initializeFirestore(this.app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) }); // works offline on weak connections
+    try { this.db = fs.initializeFirestore(this.app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) }); } // works offline on weak connections
+    catch (e) { console.warn('offline cache unavailable', e); this.db = fs.getFirestore(this.app); }
     this.storage = st.getStorage(this.app);
     this.fns = fn.getFunctions(this.app, functionsRegion);
   }
   // helpers
   _c(n) { return this.F.collection(this.db, n); }
   _d(n, id) { return this.F.doc(this.db, n, id); }
-  async _docs(q) { const s = await this.F.getDocs(q); return s.docs.map(d => ({ id: d.id, ...d.data() })); }
-  async _get(n, id) { const s = await this.F.getDoc(this._d(n, id)); return s.exists() ? { id: s.id, ...s.data() } : null; }
+  _t(p) { return Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error('The database did not answer. In Firebase: Firestore Database must be created (the (default) database) and the rules published.')), 12000))]); }
+  async _docs(q) { const s = await this._t(this.F.getDocs(q)); return s.docs.map(d => ({ id: d.id, ...d.data() })); }
+  async _get(n, id) { const s = await this._t(this.F.getDoc(this._d(n, id))); return s.exists() ? { id: s.id, ...s.data() } : null; }
   _clean(o) { const r = {}; for (const [k, v] of Object.entries(o)) if (v !== undefined && k !== 'id') r[k] = v; return r; }
   // auth
   currentUser() { return this.user; }
   onAuth(cb) {
     this.A.onAuthStateChanged(this.auth, async (fu) => {
       if (!fu) { this.user = null; cb(null); emit(); return; }
-      let prof = await this._get('users', fu.uid).catch(() => null);
-      if (!prof) { prof = { name: fu.displayName || fu.email.split('@')[0], email: fu.email, role: 'customer', createdAt: now() }; await this.F.setDoc(this._d('users', fu.uid), prof); }
+      let prof = null, failed = false;
+      try { prof = await this._get('users', fu.uid); } catch (e) { console.error(e); failed = true; }
+      if (!prof) { prof = { name: fu.displayName || (fu.email || '').split('@')[0], email: fu.email || '', role: 'customer', createdAt: now() }; if (!failed) await this.F.setDoc(this._d('users', fu.uid), prof).catch(e => console.error(e)); }
       this.user = { uid: fu.uid, ...prof }; cb(this.user); emit();
     });
   }

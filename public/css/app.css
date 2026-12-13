@@ -654,3 +654,5 @@ html.noglass .bnav,html.noglass header.main{background:var(--card)!important;-we
 body.at-home .flash{background:linear-gradient(120deg,#ff8a2b,#e8540c)!important;border:0!important;color:#fff}
 .dw .themesw{background:var(--chip);border:1px solid var(--line)}.dw .themesw button{color:var(--text)}.dw .themesw button.on{color:#fff;background:var(--or)}
 .steps4{font-size:8px}.steps4 span{white-space:nowrap;word-break:normal}
+.spin{width:34px;height:34px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--or,#ff6a13);margin:6px auto 10px;animation:jfspin .8s linear infinite}
+@keyframes jfspin{to{transform:rotate(360deg)}}

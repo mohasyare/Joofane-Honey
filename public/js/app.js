@@ -764,10 +764,13 @@ route(/^\/clock$/, () => viewClock());
 // ---------------- boot ----------------
 async function boot() {
   theme.apply(); prefs.apply();
-  try { await api.init(); } catch (e) { document.body.innerHTML = `<div class="wrap">${errorBox(e)}</div>`; return; }
-  S.settings = await api.settings().catch(() => ({})); setCategories(S.settings.categories);
-  shell(); paintBrand();
+  const T = (p, ms, msg) => Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error(msg)), ms))]);
+  S.settings = {}; shell(); paintBrand();
   setupI18n(prefs.get().lang || 'en');
+  const fail = (e) => { view().innerHTML = `${errorBox(e)}<div style="text-align:center;margin:14px"><button class="btn" onclick="location.reload()">${ic('history', 'sm')} Try again</button></div>`; };
+  view().innerHTML = '<div class="card pad" style="text-align:center;margin:40px auto;max-width:420px"><div class="spin"></div><p class="muted">Loading the store…</p></div>';
+  try { await T(api.init(), 20000, 'The app could not connect to Firebase. Check your internet connection and try again.'); } catch (e) { console.error(e); fail(e); return; }
+  S.settings = await T(api.settings(), 7000, 'settings timeout').catch(() => ({})); setCategories(S.settings.categories); paintBrand();
   try { const RV = await Promise.race([api.reviews(), new Promise((_, j) => setTimeout(j, 2500))]); const m = {}, n = {}; for (const r of RV) { m[r.listingId] = (m[r.listingId] || 0) + r.rating; n[r.listingId] = (n[r.listingId] || 0) + 1; } window.__ratings = Object.fromEntries(Object.keys(m).map(k => [k, m[k] / n[k]])); } catch (e) {}
   if (S.settings.announcement) $('#ann').textContent = S.settings.announcement;
   onData(() => { S.cache.t = 0; });
