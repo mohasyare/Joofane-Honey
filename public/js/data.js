@@ -2,7 +2,7 @@
 //  - FirebaseBackend: real accounts, Firestore, Storage, Cloud Functions.
 //  - DemoBackend: saves everything in this browser (localStorage) so the
 //    app can be tried without any setup.
-import { firebaseConfig, functionsRegion, appCheckSiteKey } from './config.js';
+import { firebaseConfig, functionsRegion, appCheckSiteKey, APP } from './config.js';
 
 const now = () => Date.now();
 const uid8 = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
@@ -238,6 +238,24 @@ class FirebaseBackend {
     const ref = await this.F.addDoc(this._c('listings'), data); emit(); return { id: ref.id, ...data };
   }
   async deleteListing(id) { await this.F.deleteDoc(this._d('listings', id)); emit(); }
+  // one-time store setup for a brand-new Firebase project (admin only):
+  // copies the starter honey shop, products, ads, coupons and settings. No fake orders or reviews.
+  async seedStore() {
+    const s = seed(), me = this.user.uid, t = now(), sid = APP.storeId || 's_store';
+    const shop = { ...s.shops.s_store, ownerId: me, status: 'pending', createdAt: t, updatedAt: t, rating: null };
+    await this.F.setDoc(this._d('shops', sid), this._clean(shop));
+    await this.F.updateDoc(this._d('shops', sid), { status: 'active' });
+    const cur = await this.settings().catch(() => ({}));
+    await this.F.setDoc(this._d('settings', 'platform'), this._clean({ ...s.settings.platform, ...cur, autoApprove: false }), { merge: true });
+    let n = 0;
+    for (const l of Object.values(s.listings)) {
+      const { id, ...rest } = l;
+      await this.F.setDoc(this._d('listings', id), this._clean({ ...rest, shopId: sid, ownerId: me, shopName: shop.name, views: 0, createdAt: t - n * 60000, updatedAt: t })); n++;
+    }
+    for (const a of Object.values(s.ads || {})) { const { id, ...r } = a; await this.F.setDoc(this._d('ads', id), this._clean({ ...r, views: 0, clicks: 0, createdAt: t })); }
+    for (const c of Object.values(s.coupons || {})) { const code = c.code || c.id; const { id, ...r } = c; await this.F.setDoc(this._d('coupons', code), this._clean({ ...r, used: 0 })); }
+    emit(); return n;
+  }
   async addView(id) { try { await this.F.updateDoc(this._d('listings', id), { views: this.F.increment(1) }); } catch (e) {} }
   // orders
   async createOrder(o) {

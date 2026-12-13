@@ -6,12 +6,12 @@
 //     only in this browser) — handy for testing the design.
 // ============================================================
 export const firebaseConfig = {
-  // apiKey: "…",
-  // authDomain: "joofane-store.firebaseapp.com",
-  // projectId: "joofane-store",
-  // storageBucket: "joofane-store.appspot.com",
-  // messagingSenderId: "…",
-  // appId: "…",
+  apiKey: "AIzaSyDpIRbigwR3w1W6sgEppj_FDGwTprMr7u8",
+  authDomain: "glossy-caldron-rnzsc.firebaseapp.com",
+  projectId: "glossy-caldron-rnzsc",
+  storageBucket: "glossy-caldron-rnzsc.firebasestorage.app",
+  messagingSenderId: "876056639622",
+  appId: "1:876056639622:web:7e23fb6b6f3c31d3a07907",
 };
 
 // Region where your Cloud Functions are deployed (see functions/index.js)

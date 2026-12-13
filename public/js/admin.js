@@ -34,6 +34,12 @@ export async function viewAdmin(tab = 'overview') {
   const lowItems = listings.filter(l => l.kind !== 'service' && (l.stock ?? 0) <= low);
   const pendingOrders = orders.filter(o => o.status === 'pending'), verify = orders.filter(o => o.paymentStatus === 'pending_verification' && o.status !== 'cancelled'), newReq = reqs.filter(r => r.status === 'new');
   const TABS = [['overview', 'chart', 'Dashboard'], ['products', 'box', 'Products'], ['inventory', 'grid', 'Inventory', lowItems.length], ['orders', 'receipt', 'Orders', pendingOrders.length], ['delivery', 'truck', 'Delivery board', orders.filter(o => ['confirmed', 'packed', 'out_for_delivery'].includes(o.status)).length], ['customers', 'users', 'Customers'], ['wholesale', 'truck', 'Wholesale', newReq.length], ['coupons', 'tag', 'Discounts'], ['ads', 'sparkle', 'Ads'], ['reviews', 'star', 'Reviews'], ['reports', 'chart', 'Reports'], ['branding', 'sparkle', 'Branding'], ['users', 'users', 'People'], ['content', 'edit', 'Content'], ['settings', 'settings', 'Settings'], ['activity', 'history', 'Activity']];
+  if (api.mode === 'firebase' && (!shop || !listings.length)) {
+    after(() => { const b = $('#seed'); if (b) b.onclick = async () => { b.disabled = true; b.textContent = 'Setting up… (about 20 seconds)'; try { const n = await api.seedStore(); toast(`Your store is ready with ${n} products`, 'ok'); render(); } catch (e) { console.error(e); b.disabled = false; b.textContent = 'Try again'; toast('Setup failed: ' + (e.code || e.message), 'err'); } }; });
+    return `<div class="card pad" style="max-width:560px;margin:30px auto;text-align:center"><span class="gi" style="margin:0 auto 10px">${ic('box')}</span><h2>Set up your honey store</h2>
+      <p class="muted">Your Firebase database is connected and empty. Tap once to add the Joofane Honey shop with its 11 honey products and services, ads, discount codes and settings. You can edit or delete anything afterwards.</p>
+      <button class="btn" id="seed" style="width:100%">${ic('sparkle', 'sm')} Set up my honey store</button></div>`;
+  }
   let body = '';
   const cur = shop?.currency || 'USD', $m = (v) => money(v, cur);
 
