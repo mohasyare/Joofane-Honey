@@ -161,20 +161,33 @@ class DemoBackend {
 // ---------------------------------------------------------------
 // FIREBASE BACKEND
 // ---------------------------------------------------------------
+let _seedC; const seedOnce = () => _seedC || (_seedC = seed());
 const V = '10.12.2', CDN = `https://www.gstatic.com/firebasejs/${V}/`;
 class FirebaseBackend {
   constructor() { this.mode = 'firebase'; this.user = null; }
   async init() {
-    const [app, auth, fs, st, fn] = await Promise.all(['firebase-app', 'firebase-auth', 'firebase-firestore', 'firebase-storage', 'firebase-functions'].map(m => import(CDN + m + '.js')));
-    this.A = auth; this.F = fs; this.S = st; this.Fn = fn;
+    const [app, auth, fs] = await Promise.all(['firebase-app', 'firebase-auth', 'firebase-firestore'].map(m => import(CDN + m + '.js')));
+    this.A = auth; this.F = fs;
     this.app = app.initializeApp(firebaseConfig);
     if (appCheckSiteKey) { const ac = await import(CDN + 'firebase-app-check.js'); ac.initializeAppCheck(this.app, { provider: new ac.ReCaptchaV3Provider(appCheckSiteKey), isTokenAutoRefreshEnabled: true }); }
     this.auth = auth.getAuth(this.app);
     try { this.db = fs.initializeFirestore(this.app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) }); } // works offline on weak connections
     catch (e) { console.warn('offline cache unavailable', e); this.db = fs.getFirestore(this.app); }
-    this.storage = st.getStorage(this.app);
-    this.fns = fn.getFunctions(this.app, functionsRegion);
   }
+  // storage + cloud functions load only when first needed (faster start)
+  async _stor() { if (!this.storage) { this.S = await import(CDN + 'firebase-storage.js'); this.storage = this.S.getStorage(this.app); } }
+  async _fns() { if (!this.fns) { this.Fn = await import(CDN + 'firebase-functions.js'); this.fns = this.Fn.getFunctions(this.app, functionsRegion); } }
+  // fast reads: show the saved copy (or the built-in catalog) at once, refresh from the database in the background
+  _lg(k) { try { return JSON.parse(localStorage.getItem('jf_c_' + k)); } catch (e) { return null; } }
+  _ls(k, v) { try { localStorage.setItem('jf_c_' + k, JSON.stringify(v)); } catch (e) {} }
+  async _swr(key, fetcher, fallback, ms = 1200) {
+    const cached = this._lg(key); let usedFb = false; if (this.slow && !this.dbOk) ms = 0;
+    const p = fetcher().then(v => { const changed = JSON.stringify(v) !== JSON.stringify(cached); this._ls(key, v); if ((cached != null || usedFb) && changed) { this.dbOk = true; dispatchEvent(new Event('jf:fresh')); } this.dbOk = true; return v; });
+    if (cached != null) { p.catch(e => console.warn(key, e.message)); return cached; }
+    try { return await Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error('slow')), ms))]); }
+    catch (e) { this.slow = true; p.catch(err => console.warn(key, err.message)); const fb = fallback ? fallback() : null; if (fb != null) { usedFb = true; return fb; } throw e; }
+  }
+  _catalog() { const sid = APP.storeId || 's_store'; return Object.values(seedOnce().listings).map(l => ({ ...l, shopId: sid, views: 0 })).filter(l => l.status !== 'hidden'); }
   // helpers
   _c(n) { return this.F.collection(this.db, n); }
   _d(n, id) { return this.F.doc(this.db, n, id); }
@@ -187,10 +200,13 @@ class FirebaseBackend {
   onAuth(cb) {
     this.A.onAuthStateChanged(this.auth, async (fu) => {
       if (!fu) { this.user = null; cb(null); emit(); return; }
+      const base = { name: fu.displayName || (fu.email || '').split('@')[0], email: fu.email || '', role: 'customer', createdAt: now() };
+      const saved = this._lg('me_' + fu.uid);
+      this.user = { uid: fu.uid, ...(saved || base) }; cb(this.user); emit(); // show the screen at once
       let prof = null, failed = false;
-      try { prof = await this._get('users', fu.uid); } catch (e) { console.error(e); failed = true; }
-      if (!prof) { prof = { name: fu.displayName || (fu.email || '').split('@')[0], email: fu.email || '', role: 'customer', createdAt: now() }; if (!failed) await this.F.setDoc(this._d('users', fu.uid), prof).catch(e => console.error(e)); }
-      this.user = { uid: fu.uid, ...prof }; cb(this.user); emit();
+      try { prof = await this._get('users', fu.uid); } catch (e) { console.warn(e.message); failed = true; }
+      if (!prof && !failed) { await new Promise(r => setTimeout(r, 2500)); prof = await this._get('users', fu.uid).catch(() => null); if (!prof) { prof = base; await this.F.setDoc(this._d('users', fu.uid), base).catch(e => console.error(e)); } }
+      if (prof) { this._ls('me_' + fu.uid, prof); if (JSON.stringify(prof) !== JSON.stringify(saved)) { this.user = { uid: fu.uid, ...prof }; cb(this.user); emit(); } }
     });
   }
   async signUp(name, email, password, extra = {}) {
@@ -209,7 +225,7 @@ class FirebaseBackend {
     const q = f.all ? this._c('shops') : this.F.query(this._c('shops'), this.F.where('status', '==', 'active'));
     return (await this._docs(q)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   }
-  async shop(id) { return this._get('shops', id); }
+  async shop(id) { return this._swr('shop_' + id, () => this._get('shops', id), () => { const s = seedOnce().shops.s_store; return { ...s, id }; }); }
   async myShops() { if (!this.user) return []; return this._docs(this.F.query(this._c('shops'), this.F.where('ownerId', '==', this.user.uid))); }
   async saveShop(s) {
     if (s.id) {
@@ -230,10 +246,18 @@ class FirebaseBackend {
     if (f.shopId && f.includeHidden) q = this.user?.role === 'admin' ? this.F.query(this._c('listings'), this.F.where('shopId', '==', f.shopId)) : this.F.query(this._c('listings'), this.F.where('shopId', '==', f.shopId), this.F.where('ownerId', '==', this.user.uid));
     else if (f.shopId) q = this.F.query(this._c('listings'), this.F.where('shopId', '==', f.shopId), this.F.where('status', '==', 'active'));
     else if (f.includeHidden) q = this._c('listings');
-    else q = this.F.query(this._c('listings'), this.F.where('status', '==', 'active'), this.F.limit(500));
+    else { const pub = this.F.query(this._c('listings'), this.F.where('status', '==', 'active'), this.F.limit(500));
+      const srt = (a) => a.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+      return srt(await this._swr('listings', () => this._docs(pub), () => this._catalog())); }
     return (await this._docs(q)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   }
-  async listing(id) { return this._get('listings', id); }
+  async listing(id) {
+    const hit = (this._lg('listings') || []).find(l => l.id === id);
+    if (hit) { this._get('listings', id).catch(() => {}); return hit; }
+    const g = this._get('listings', id); g.then(() => { this.dbOk = true; }).catch(() => {});
+    try { return await Promise.race([g, new Promise((_, j) => setTimeout(() => j(new Error('slow')), this.slow && !this.dbOk ? 0 : 1200))]); }
+    catch (e) { this.slow = true; const c = this._catalog().find(l => l.id === id); if (c) return c; throw e; }
+  }
   async saveListing(l) {
     if (l.id) { const { id, ownerId, views, createdAt, ...rest } = l; await this.F.updateDoc(this._d('listings', id), this._clean({ ...rest, updatedAt: now() })); emit(); return l; }
     const shop = await this.shop(l.shopId);
@@ -275,16 +299,16 @@ class FirebaseBackend {
     await this.F.updateDoc(this._d('orders', id), p); emit();
   }
   async startCardPayment(orderId, provider) {
-    const call = this.Fn.httpsCallable(this.fns, 'createCheckout');
+    await this._fns(); const call = this.Fn.httpsCallable(this.fns, 'createCheckout');
     const r = await call({ orderId, provider, returnUrl: location.origin + location.pathname + '#/order/' + orderId });
     if (r.data && r.data.url) location.href = r.data.url; return r.data;
   }
   // ads & reviews
-  async ads(all) { const a = await this._docs(this._c('ads')); const t = now(); return all ? a.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)) : a.filter(x => x.active && (!x.start || x.start <= t) && (!x.end || x.end > t)); }
+  async ads(all) { const a = all ? await this._docs(this._c('ads')) : await this._swr('ads', () => this._docs(this._c('ads')), () => Object.values(seedOnce().ads || {})).catch(() => []); const t = now(); return all ? a.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)) : a.filter(x => x.active && (!x.start || x.start <= t) && (!x.end || x.end > t)); }
   async saveAd(a) { const { id, views, clicks, ...rest } = a; if (id) await this.F.updateDoc(this._d('ads', id), this._clean(rest)); else await this.F.addDoc(this._c('ads'), this._clean({ ...rest, views: 0, clicks: 0, createdAt: now() })); emit(); }
   async deleteAd(id) { await this.F.deleteDoc(this._d('ads', id)); emit(); }
   async adHit(id, kind) { try { await this.F.updateDoc(this._d('ads', id), { [kind]: this.F.increment(1) }); } catch (e) {} }
-  async reviews(listingId) { const q = listingId ? this.F.query(this._c('reviews'), this.F.where('listingId', '==', listingId)) : this.F.query(this._c('reviews'), this.F.limit(300)); return (await this._docs(q)).sort((a, b) => b.at - a.at); }
+  async reviews(listingId) { const q = listingId ? this.F.query(this._c('reviews'), this.F.where('listingId', '==', listingId)) : this.F.query(this._c('reviews'), this.F.limit(300)); return (await this._swr('rev_' + (listingId || 'all'), () => this._docs(q), () => [])).sort((a, b) => b.at - a.at); }
   async addReview(r) { await this.F.addDoc(this._c('reviews'), this._clean({ ...r, uid: this.user.uid, name: this.user.name, at: now() })); emit(); }
   async deleteReview(id) { await this.F.deleteDoc(this._d('reviews', id)); emit(); }
   // coupons & activity log
@@ -322,7 +346,7 @@ class FirebaseBackend {
     return { total: a?.data()?.count || 0, today: b?.data()?.count || 0 };
   }
   // settings & users
-  async settings() { return (await this._get('settings', 'platform').catch(() => null)) || { earningModel: 'free', autoApprove: false, commissionPct: 5, subscriptionFee: 10, announcement: '' }; }
+  async settings() { const def = () => ({ ...seedOnce().settings.platform }); try { return (await this._swr('settings', () => this._get('settings', 'platform'), def)) || def(); } catch (e) { return def(); } }
   async saveSettings(s) { await this.F.setDoc(this._d('settings', 'platform'), this._clean(s), { merge: true }); emit(); }
   async users() { return this._docs(this.F.query(this._c('users'), this.F.limit(1000))).then(a => a.map(u => ({ uid: u.id, ...u }))); }
   async setRole(uid, role) { await this.F.updateDoc(this._d('users', uid), { role }); emit(); }
@@ -331,11 +355,11 @@ class FirebaseBackend {
   async deleteOrder(id) { await this.F.deleteDoc(this._d('orders', id)); emit(); }
   async uploadImage(file, max = 1200) {
     const blob = await shrinkImage(file, max, true);
-    const r = this.S.ref(this.storage, `uploads/${this.user.uid}/${now()}_${uid8()}.jpg`);
+    await this._stor(); const r = this.S.ref(this.storage, `uploads/${this.user.uid}/${now()}_${uid8()}.jpg`);
     await this.S.uploadBytes(r, blob, { contentType: 'image/jpeg' });
     return this.S.getDownloadURL(r);
   }
-  async askAI(messages, context) { try { const r = await this.Fn.httpsCallable(this.fns, 'assistant')({ messages, context }); return r.data?.reply || null; } catch (e) { console.warn('AI', e); return null; } }
+  async askAI(messages, context) { try { await this._fns(); const r = await this.Fn.httpsCallable(this.fns, 'assistant')({ messages, context }); return r.data?.reply || null; } catch (e) { console.warn('AI', e); return null; } }
   // Copies your OLD Joofane "products" into the new marketplace under one shop. Nothing is deleted.
   async importLegacy(shopId) {
     const shop = await this.shop(shopId); const old = await this._docs(this._c('products')); let n = 0;

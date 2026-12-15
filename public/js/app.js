@@ -770,8 +770,9 @@ async function boot() {
   const fail = (e) => { view().innerHTML = `${errorBox(e)}<div style="text-align:center;margin:14px"><button class="btn" onclick="location.reload()">${ic('history', 'sm')} Try again</button></div>`; };
   view().innerHTML = '<div class="card pad" style="text-align:center;margin:40px auto;max-width:420px"><div class="spin"></div><p class="muted">Loading the store…</p></div>';
   try { await T(api.init(), 20000, 'The app could not connect to Firebase. Check your internet connection and try again.'); } catch (e) { console.error(e); fail(e); return; }
-  S.settings = await T(api.settings(), 7000, 'settings timeout').catch(() => ({})); setCategories(S.settings.categories); paintBrand();
-  try { const RV = await Promise.race([api.reviews(), new Promise((_, j) => setTimeout(j, 2500))]); const m = {}, n = {}; for (const r of RV) { m[r.listingId] = (m[r.listingId] || 0) + r.rating; n[r.listingId] = (n[r.listingId] || 0) + 1; } window.__ratings = Object.fromEntries(Object.keys(m).map(k => [k, m[k] / n[k]])); } catch (e) {}
+  S.settings = await T(api.settings(), 3000, 'settings timeout').catch(() => ({})); setCategories(S.settings.categories); paintBrand();
+  addEventListener('jf:fresh', () => { S.cache.t = 0; const h = location.hash || '#/'; const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (!busy && !document.querySelector('.modal-bg, .drawer') && /^#\/($|browse|p\/|wholesale|\?)/.test(h)) render(); });
+  api.reviews().then((RV) => { const m = {}, n = {}; for (const r of RV) { m[r.listingId] = (m[r.listingId] || 0) + r.rating; n[r.listingId] = (n[r.listingId] || 0) + 1; } window.__ratings = Object.fromEntries(Object.keys(m).map(k => [k, m[k] / n[k]])); }).catch(() => {});
   if (S.settings.announcement) $('#ann').textContent = S.settings.announcement;
   onData(() => { S.cache.t = 0; });
   let first = true;
