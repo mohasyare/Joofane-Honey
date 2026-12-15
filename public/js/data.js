@@ -95,6 +95,8 @@ class DemoBackend {
   async shopOrders(shopId) { return this._list('orders').filter(o => o.shopId === shopId).sort((a, b) => b.createdAt - a.createdAt); }
   async allOrders() { this._admin(); return this._list('orders').sort((a, b) => b.createdAt - a.createdAt); }
   async order(id) { return this.db.orders[id] || null; }
+  async getUser(uid) { const u = this.db.users[uid]; if (!u) return null; if (!this.user || (this.user.uid !== uid && this.user.role !== 'admin')) throw new Error('Store staff only'); const { _pw, ...x } = u; return x; }
+  async ordersOf(uid) { this._admin(); return this._list('orders').filter(o => o.buyerId === uid).sort((a, b) => b.createdAt - a.createdAt); }
   async updateOrder(id, patch, note) {
     const o = this.db.orders[id]; if (!o) throw new Error('Order not found');
     const n = { ...o, ...patch, updatedAt: now() };
@@ -301,6 +303,8 @@ class FirebaseBackend {
   async shopOrders(shopId) { const q = this.user?.role === 'admin' ? this.F.query(this._c('orders'), this.F.where('shopId', '==', shopId)) : this.F.query(this._c('orders'), this.F.where('sellerId', '==', this.user.uid), this.F.where('shopId', '==', shopId)); return (await this._docs(q)).sort((a, b) => b.createdAt - a.createdAt); }
   async allOrders() { return (await this._docs(this.F.query(this._c('orders'), this.F.limit(500)))).sort((a, b) => b.createdAt - a.createdAt); }
   async order(id) { return this._get('orders', id); }
+  async getUser(uid) { const u = await this._get('users', uid); return u ? { uid, ...u } : null; }
+  async ordersOf(uid) { return (await this._docs(this.F.query(this._c('orders'), this.F.where('buyerId', '==', uid)))).sort((a, b) => b.createdAt - a.createdAt); }
   async updateOrder(id, patch, note) {
     const o = await this.order(id); const p = this._clean({ ...patch, updatedAt: now() });
     if (patch.status && patch.status !== o.status) p.history = this.F.arrayUnion({ status: patch.status, at: now(), note: note || '' });

@@ -11,6 +11,7 @@ import { viewSell, viewDashboard } from './seller.js';
 import { viewAdmin } from './admin.js';
 import { viewCalendar, viewClock, startReminderWatch, tickClocks } from './tools.js';
 import { initAI } from './ai.js';
+import { qrSvg } from './qr.js';
 
 const view = () => $('#view');
 const go = (h) => { location.hash = h; };
@@ -557,8 +558,35 @@ route(/^\/receipt\/(.+)$/, async ([, id]) => {
       ${(o.items || []).map(i => `<tr><td>${esc(i.title)}</td><td>${+i.qty}</td><td>${money(i.price, cur)}</td><td>${money(i.price * i.qty, cur)}</td></tr>`).join('')}</tbody></table>
     <div class="r-tot"><div><span>Subtotal</span><b>${money(sub, cur)}</b></div>${disc ? `<div><span>Discount${o.coupon?.code ? ' (' + esc(o.coupon.code) + ')' : ''}</span><b>−${money(disc, cur)}</b></div>` : ''}<div><span>Delivery</span><b>${money(fee, cur)}</b></div><div class="r-grand"><span>Total</span><b>${money(o.total, cur)}</b></div></div>
     ${o.sellerNote ? `<p class="r-note"><b>Note:</b> ${esc(o.sellerNote)}</p>` : ''}
+    <div class="r-qr">${qrSvg(receiptLink(id), { size: 112, dark: '#1c1917', label: 'Receipt QR code' })}<div><b>Scan to verify</b><span>Scan this code with any phone camera to open this receipt and check the order online.</span><small>Order #${esc(no)}</small></div></div>
     <div class="r-f"><b>Thank you for your order!</b><div>${esc([APP.address, APP.phone, APP.email].filter(Boolean).join(' · '))}</div><div>${esc(location.host)}</div></div>
   </article>`;
+});
+
+route(/^\/member\/(.+)$/, async ([, raw]) => {
+  if (!S.user) return needLogin();
+  const uid = decodeURIComponent(raw), me = S.user.uid === uid, staff = isAdmin() || S.user.role === 'seller';
+  if (!me && !staff) return `<div class="empty">${ic('qr')}<h2>Hooyo Honey member card</h2><p class="muted">This QR code belongs to a member of the store. Only store staff can open member details.</p><a class="btn mt" href="#/">Go shopping</a></div>`;
+  let u = null, O = [];
+  try { u = me ? S.user : await api.getUser(uid); } catch (e) { return `<div class="empty">${ic('lock')}<h2>Admins only</h2><p class="muted">Sign in with the owner's admin account to open this member's details.</p></div>`; }
+  if (!u) return `<div class="empty">${ic('qr')}<h2>Member not found</h2><p class="muted">This account may have been deleted.</p></div>`;
+  u.uid = u.uid || uid;
+  try { O = me ? await api.myOrders() : await api.ordersOf(uid); } catch (e) { O = []; }
+  const spent = O.filter(o => o.status !== 'cancelled').reduce((t, o) => t + (+o.total || 0), 0);
+  after(() => { $('#mqr') && ($('#mqr').onclick = () => memberQr(u)); $('#mscan') && ($('#mscan').onclick = scanQr); });
+  const rows = [['user', 'Full name', u.name], ['send', 'Email', u.email], ['call', 'Phone', u.phone], ['pin', 'Address', fullAddr(u)], ['calendar', 'Member since', u.createdAt ? fmtDate(u.createdAt, { day: 'numeric', month: 'long', year: 'numeric' }) : ''], ['tag', 'Member no.', memberNo(u)]].filter(r => r[2]);
+  return `<div class="card pad mcard"><div class="row" style="gap:14px">${safeUrl(u.photo) ? `<img class="mav" src="${esc(safeUrl(u.photo))}" alt="">` : `<span class="mav">${esc((u.name || '?')[0])}</span>`}<div class="grow"><span class="tag ok">${ic('check', 'sm')} Verified member</span><h1 style="margin:6px 0 0">${esc(u.name || '')}</h1><div class="muted small">${esc(memberNo(u))} · ${esc(u.role === 'admin' ? 'Owner' : u.role === 'seller' ? 'Store manager' : 'Customer')}</div></div>
+    <button class="pqr" id="mqr" aria-label="Show QR code">${qrSvg(memberLink(u), { size: 76, dark: '#1c1917', label: 'Member QR code' })}</button></div>
+    <div class="wrows mt">${rows.map(([i, k, v]) => `<div>${ic(i, 'sm')}<span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
+    <div class="row wrapf mt" style="gap:8px">${u.phone ? `<a class="btn ghost sm" href="tel:${esc(u.phone)}">${ic('call', 'sm')}Call</a><a class="btn ghost sm" target="_blank" rel="noopener" href="${esc(waLink(u.phone, 'Hello ' + (u.name || '').split(' ')[0] + ', this is ' + storeName() + '.'))}">${ic('send', 'sm')}WhatsApp</a>` : ''}${u.mapLink ? `<a class="btn ghost sm" target="_blank" rel="noopener" href="${esc(u.mapLink)}">${ic('map', 'sm')}Open in Maps</a>` : ''}${staff ? `<button class="btn ghost sm" id="mscan">${ic('scan', 'sm')}Scan another</button>` : ''}</div></div>
+  <div class="acc-stats mt"><a><b>${O.length}</b><span>${ic('receipt', 'sm')}Orders</span></a><a><b>${money(spent, O[0]?.currency || 'USD')}</b><span>${ic('wallet', 'sm')}Spent</span></a><a><b>${O.filter(o => o.status === 'delivered').length}</b><span>${ic('home', 'sm')}Delivered</span></a><a><b>${O.filter(o => !['delivered', 'cancelled'].includes(o.status)).length}</b><span>${ic('truck', 'sm')}Open</span></a></div>
+  <div class="card pad mt"><h3 style="margin-top:0">Orders</h3>${O.map(o => `<a class="li" href="#/${me ? 'order' : 'receipt'}/${esc(o.id)}"><span class="gi sm">${ic(STATUS[o.status]?.[2] || 'box', 'sm')}</span><div class="grow"><b class="small">#${esc(o.id.slice(-6).toUpperCase())} · ${esc((o.items || []).map(i => i.title).join(', ').slice(0, 50))}</b><div class="small muted">${fmtDate(o.createdAt)} · ${statusTag(o.status)} ${payTag ? payTag(o.paymentStatus) : ''}</div></div><b>${money(o.total, o.currency)}</b></a>`).join('') || '<p class="muted small">No orders yet.</p>'}</div>`;
+});
+
+route(/^\/scan$/, async () => {
+  if (!S.user) return needLogin();
+  after(() => { $('#scgo').onclick = scanQr; scanQr(); });
+  return `<div class="empty">${ic('scan')}<h2>Scan a QR code</h2><p class="muted">Scan a customer's member card or a receipt to open it.</p><button class="btn mt" id="scgo">${ic('scan', 'sm')}Start camera</button></div>`;
 });
 
 route(/^\/order\/(.+)$/, async ([, id], q) => {
@@ -657,18 +685,64 @@ const fullAddr = (u) => [u.street, u.city, u.region, countryName(u.country)].fil
 export const SKEP = '<svg viewBox="0 0 48 40" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 35h30"/><path d="M11 35c0-3 1-5 2-6h22c1 1 2 3 2 6"/><path d="M13 29c0-3 1-5 3-6h16c2 1 3 3 3 6"/><path d="M16 23c0-3 2-6 4-7h8c2 1 4 4 4 7"/><path d="M20 16c0-3 2-6 4-7 2 1 4 4 4 7"/><path d="M21 35v-4a3 3 0 0 1 6 0v4"/></svg>';
 export const brandMark = () => { const l = safeUrl(S.settings.logo); return l ? `<img src="${esc(l)}" alt="">` : SKEP; };
 const cardBrand = () => `<span class="mk">${brandMark()}</span><div><b>${esc(S.settings.brandName || APP.name)}</b><small>${esc(S.settings.brandSub || APP.sub)}</small></div>`;
+// ---------------- QR CODES (real, scannable) ----------------
+export const siteBase = () => location.origin + location.pathname.replace(/index\.html$/, '');
+export const memberLink = (u) => `${siteBase()}#/member/${encodeURIComponent(u.uid)}`;
+export const receiptLink = (id) => `${siteBase()}#/receipt/${encodeURIComponent(id)}`;
+export const memberNo = (u) => u.memberNo ? '#' + u.memberNo : 'HY-' + String(u.uid || '').slice(-6).toUpperCase();
+export function saveQrPng(svgEl, name) {
+  const xml = new XMLSerializer().serializeToString(svgEl), img = new Image(), px = 1024;
+  img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(img, 0, 0, px, px); const a = document.createElement('a'); a.download = name; a.href = c.toDataURL('image/png'); a.click(); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+}
+export function memberQr(u) {
+  const link = memberLink(u);
+  modal('My QR code', `<div class="qrcard"><div class="wtop">${cardBrand()}</div>
+    <div class="qrbox">${qrSvg(link, { size: 230, dark: '#1c1917', level: 'H', label: 'Member QR code' })}<span class="qrmk">${brandMark()}</span></div>
+    <b class="qrname">${esc(u.name || '')}</b><div class="qrno">Member ${esc(memberNo(u))}</div>
+    <p class="small muted center">Show this code at the shop, on pick-up or to the driver. Staff scan it to open your account and orders.</p></div>
+    <div class="row mt" style="gap:8px"><button class="btn ghost grow" data-save>${ic('download', 'sm')}Save image</button>${navigator.share ? `<button class="btn ghost grow" data-share>${ic('send', 'sm')}Share</button>` : ''}<button class="btn grow" data-close>${ic('check', 'sm')}Done</button></div>`, (m, close) => {
+    m.querySelector('[data-close]').onclick = close;
+    m.querySelector('[data-save]').onclick = () => saveQrPng(m.querySelector('svg.qr'), `hooyo-member-${memberNo(u).replace(/\W/g, '')}.png`);
+    const sh = m.querySelector('[data-share]'); if (sh) sh.onclick = () => navigator.share({ title: 'My Hooyo Honey member card', url: link }).catch(() => {});
+  });
+}
+// Scan a QR with the camera (Android Chrome and others with BarcodeDetector); otherwise explain the phone camera works too.
+export function scanQr() {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+    modal('Scan a QR code', `<p>Open your phone's <b>Camera</b> app and point it at the QR code on a receipt or member card — the link opens in the store.</p><button class="btn block mt" data-close>OK</button>`, (m, close) => { m.querySelector('[data-close]').onclick = close; });
+    return;
+  }
+  let stream = null, stop = false;
+  const close = modal('Scan a QR code', `<div class="scanbox"><video playsinline muted></video><i></i></div><p class="small muted center">Point the camera at a receipt or member QR code.</p>`, async (m) => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const v = m.querySelector('video'); v.srcObject = stream; await v.play();
+      const det = new BarcodeDetector({ formats: ['qr_code'] });
+      const tick = async () => {
+        if (stop || !document.body.contains(v)) { stream.getTracks().forEach(t => t.stop()); return; }
+        try { const r = await det.detect(v); if (r[0]) { const raw = r[0].rawValue || ''; const h = raw.indexOf('#/'); stream.getTracks().forEach(t => t.stop()); stop = true; close();
+          if (h >= 0 && /^(https?:\/\/)?[^#]*hooyo|^https?:\/\//.test(raw) && /#\/(member|receipt|order)\//.test(raw)) go(raw.slice(h)); else toast('Not a Hooyo Honey code: ' + raw.slice(0, 60), 'bad'); return; } } catch (e) {}
+        requestAnimationFrame(tick);
+      };
+      tick();
+    } catch (e) { toast('Camera not allowed', 'bad'); }
+  });
+}
+window.scanQr = scanQr;
 export const CARD_DESIGNS = [['honey', 'Honey glow'], ['midnight', 'Midnight gold'], ['pearl', 'Pearl white'], ['aurora', 'Aurora'], ['ticket', 'Ticket'], ['royal', 'Royal frame']];
 export function welcomeCard(u, again = false) {
   try { if (u?.uid) localStorage.setItem('jf_wc_' + u.uid, '1'); } catch (e) {}
   const c = { title: 'Welcome, {name}!', message: '', color: '#d97706', ...(S.settings.cards?.welcome || {}) };
   const first = (u.name || '').split(' ')[0], logo = safeUrl(S.settings.logo);
-  const rows = [['user', 'Full name', u.name], ['send', 'Email', u.email], ['call', 'Phone', u.phone], ['pin', 'Address', fullAddr(u)], ['calendar', 'Registered', u.createdAt ? fmtDate(u.createdAt) : ''], ['tag', 'Member no.', u.memberNo ? '#' + u.memberNo : (u.uid || '').slice(-6).toUpperCase()]].filter(r => r[2]);
+  const rows = [['user', 'Full name', u.name], ['send', 'Email', u.email], ['call', 'Phone', u.phone], ['pin', 'Address', fullAddr(u)], ['calendar', 'Registered', u.createdAt ? fmtDate(u.createdAt) : ''], ['tag', 'Member no.', u.uid ? memberNo(u) : '']].filter(r => r[2]);
   modal(again ? 'My welcome card' : 'Welcome!', `<div class="wcard d-${esc(c.design || 'honey')}" style="--c:${esc(c.color)}"><div class="wtop">${cardBrand()}<span class="grow"></span>${safeUrl(u.photo) ? `<img class="wav" src="${esc(safeUrl(u.photo))}" alt="">` : `<span class="wav">${esc(first[0] || '?')}</span>`}</div>
     <h2>${esc(fill(c.title, { name: first, fullname: u.name }))}</h2><p>${esc(fill(c.message, { name: first, fullname: u.name }))}</p>
     <div class="wrows">${rows.map(([i, k, v]) => `<div>${ic(i, 'sm')}<span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
     ${u.mapLink ? `<a class="wmap" target="_blank" rel="noopener" href="${esc(u.mapLink)}">${ic('map', 'sm')} Open in Maps</a>` : ''}
-    ${c.offer ? `<div class="woffer">${ic('tag', 'sm')} ${esc(c.offer)}</div>` : ''}</div>
-    <button class="btn block mt" data-close>${ic('check', 'sm')}${again ? 'Close' : 'Start shopping'}</button>`, (m, close) => { m.querySelector('[data-close]').onclick = close; confetti(m); });
+    ${c.offer ? `<div class="woffer">${ic('tag', 'sm')} ${esc(c.offer)}</div>` : ''}
+    ${u.uid ? `<div class="wqr"><div class="wqr-c">${qrSvg(memberLink(u), { size: 96, dark: '#1c1917', label: 'Member QR code' })}</div><div><b>Your member QR</b><span>Scan to open ${esc(first)}'s account · ${esc(memberNo(u))}</span></div></div>` : ''}</div>
+    <div class="row mt" style="gap:8px">${u.uid ? `<button class="btn ghost grow" data-qr>${ic('qr', 'sm')}My QR code</button>` : ''}<button class="btn grow" data-close>${ic('check', 'sm')}${again ? 'Close' : 'Start shopping'}</button></div>`, (m, close) => { m.querySelector('[data-close]').onclick = close; const q = m.querySelector('[data-qr]'); if (q) q.onclick = () => { close(); memberQr(u); }; confetti(m); });
 }
 export function thanksCard(o) {
   const c = { title: 'Thank you, {name}!', message: '', color: '#16a34a', ...(S.settings.cards?.thanks || {}) };
@@ -765,12 +839,14 @@ route(/^\/account$/, async () => {
     f.onsubmit = async (e) => { e.preventDefault(); const d = formData(f); if (d.mapLink && !isMapLink(d.mapLink) && !parseMapLink(d.mapLink)) return toast('Use a Google Maps, Apple Maps or OpenStreetMap link', 'bad'); const pos = parseMapLink(d.mapLink); await api.updateProfile({ ...d, lat: pos?.lat ?? null, lng: pos?.lng ?? null }); paintUser(); toast('Saved', 'ok'); render(); };
     $('#out').onclick = async () => { go('#/'); await api.signOut(); toast('Signed out'); };
     $('#wcard').onclick = () => welcomeCard(S.user, true);
+    $('#myqr').onclick = () => memberQr(S.user); $('#pqr').onclick = () => memberQr(S.user);
+    $('#scanq') && ($('#scanq').onclick = scanQr);
     bindUploader('upPhoto', async (file) => { const url = await api.uploadImage(file, 320); await api.updateProfile({ photo: url }); S.user.photo = url; paintUser(); return url; });
     $('#cam').onchange = async (e) => { const file = e.target.files[0]; if (!file) return; try { const url = await api.uploadImage(file, 320); await api.updateProfile({ photo: url }); S.user.photo = url; paintUser(); toast('Photo updated', 'ok'); render(); } catch (err) { toast(err.message, 'bad'); } };
   });
   return `<div class="card pad prof-head">${uploaderHTML('upPhoto', u.photo, true, 'Change photo')}<div class="grow"><h1>Hi, ${esc(u.name.split(' ')[0])}</h1><div class="muted">${esc(u.email)}</div>
     <div class="small muted">Member since ${u.createdAt ? fmtDate(u.createdAt, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</div>
-    <div class="row wrapf mt"><span class="tag ${u.role === 'admin' ? 'warn' : u.role === 'seller' ? 'ok' : 'blue'}">${esc(u.role === 'admin' ? 'Owner' : u.role === 'seller' ? 'Store manager' : 'Customer')}</span><button class="btn ghost sm" id="wcard">${ic('sparkle', 'sm')}My welcome card</button><label class="btn ghost sm">${ic('upload', 'sm')}Take photo<input type="file" accept="image/*" capture="user" id="cam" hidden></label><a class="btn ghost sm" href="#/settings">${ic('settings', 'sm')}Settings</a></div></div></div>
+    <div class="row wrapf mt"><span class="tag ${u.role === 'admin' ? 'warn' : u.role === 'seller' ? 'ok' : 'blue'}">${esc(u.role === 'admin' ? 'Owner' : u.role === 'seller' ? 'Store manager' : 'Customer')}</span><button class="btn ghost sm" id="wcard">${ic('sparkle', 'sm')}My welcome card</button><button class="btn ghost sm" id="myqr">${ic('qr', 'sm')}My QR code</button>${isAdmin() || u.role === 'seller' ? `<button class="btn ghost sm" id="scanq">${ic('scan', 'sm')}Scan QR</button>` : ''}<label class="btn ghost sm">${ic('upload', 'sm')}Take photo<input type="file" accept="image/*" capture="user" id="cam" hidden></label><a class="btn ghost sm" href="#/settings">${ic('settings', 'sm')}Settings</a></div></div><button class="pqr" id="pqr" aria-label="My QR code">${qrSvg(memberLink(u), { size: 76, dark: '#1c1917', label: 'Member QR code' })}<small>${esc(memberNo(u))}</small></button></div>
   ${accExtra}
   <div class="kpis mt"><a class="kpi" href="#/orders"><div class="k">${ic('receipt', 'sm')}My orders</div><div class="v">${ic('right')}</div></a>
     ${shops.length || isAdmin() ? `<a class="kpi" href="#/dashboard" style="border-color:var(--brand)"><div class="k">${ic('store', 'sm')}Store dashboard</div><div class="v">${ic('right')}</div></a>` : ''}

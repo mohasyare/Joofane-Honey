@@ -61,6 +61,8 @@ const P = {
   cow: '<path d="M5 8c-2 0-3-2-3-3 2 0 3 1 4 2M19 8c2 0 3-2 3-3-2 0-3 1-4 2"/><path d="M6 7h12v8a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4z"/><circle cx="10" cy="15" r=".8"/><circle cx="14" cy="15" r=".8"/>',
   basket: '<path d="M3 10h18l-2 10H5z"/><path d="m8 10 3-6M16 10l-3-6M9 14v3M15 14v3M12 14v3"/>',
   whatsapp: '<path d="M3.5 20.5 5 16a8.5 8.5 0 1 1 3.2 3.1z"/><path d="M9 9.5c.3 2 2.3 4 4.5 4.6l1.2-1.2 2 .9c-.2 1.2-1.3 1.9-2.4 1.7-3.1-.5-5.9-3.3-6.3-6.4-.1-1 .6-2 1.7-2.2l.9 2z"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>',
+  scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/>',
   receipt: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4.3 1.5 5 4"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 21v-5h-5"/>',

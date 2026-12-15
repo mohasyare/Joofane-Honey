@@ -440,6 +440,6 @@ export async function viewAdmin(tab = 'overview') {
 
   const closed = settings.storeOpen === false;
   return `<div class="row between wrapf"><div class="row"><span class="gi">${ic('shield')}</span><div><h1>Admin manager</h1><div class="muted">Everything about your store in one place</div></div></div>
-    ${closed ? `<a class="tag bad" href="#/admin/settings" style="font-size:14px;padding:8px 14px">${ic('lock', 'sm')} Store is closed</a>` : `<span class="tag ok" style="font-size:14px;padding:8px 14px">● Store open</span>`}</div>
+    <span class="row" style="gap:8px"><a class="btn ghost sm" href="#/scan">${ic('scan', 'sm')}Scan QR</a>${closed ? `<a class="tag bad" href="#/admin/settings" style="font-size:14px;padding:8px 14px">${ic('lock', 'sm')} Store is closed</a>` : `<span class="tag ok" style="font-size:14px;padding:8px 14px">● Store open</span>`}</span></div>
     <nav class="tabs mt">${TABS.map(([k, i, t, n]) => `<a class="${tab === k ? 'on' : ''}" href="#/admin/${k}">${ic(i, 'sm')}${t}${n ? ` <span class="tag ${k === 'inventory' ? 'bad' : 'warn'}">${n}</span>` : ''}</a>`).join('')}</nav>${body}`;
 }
