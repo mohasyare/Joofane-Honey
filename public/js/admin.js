@@ -10,6 +10,28 @@ import { render, paintBrand, reqTag, welcomeCard } from './app.js';
 import { listingForm, manageOrder } from './seller.js';
 
 const after = (fn) => setTimeout(fn, 0);
+
+// edit any order: items, quantities, prices, delivery fee, discount, customer and address
+function editOrder(o) {
+  if (!o) return;
+  const disc = +(o.discount ?? Math.max(0, (+o.subtotal || 0) + (+o.deliveryFee || 0) - (+o.total || 0))) || 0, A = o.address || {};
+  modal('Edit order #' + o.id.slice(-6).toUpperCase(), `<form id="eo">
+    <h4 style="margin:0 0 8px">Items</h4>
+    ${(o.items || []).map((i, k) => `<div class="row" style="gap:8px;margin-bottom:8px"><span class="grow small"><b>${esc(i.title)}</b></span><label class="small muted">Qty<input class="in" name="q${k}" type="number" min="0" step="1" value="${+i.qty || 0}" style="width:66px"></label><label class="small muted">Price<input class="in" name="p${k}" type="number" min="0" step="0.01" value="${+i.price || 0}" style="width:86px"></label></div>`).join('')}
+    <p class="small muted" style="margin:0 0 8px">Set quantity to 0 to remove an item.</p>
+    <div class="grid2" style="gap:10px"><div><label class="f">Delivery fee</label><input class="in" name="fee" type="number" min="0" step="0.01" value="${+o.deliveryFee || 0}"></div><div><label class="f">Discount</label><input class="in" name="disc" type="number" min="0" step="0.01" value="${disc}"></div></div>
+    <div class="grid2" style="gap:10px"><div><label class="f">Customer name</label><input class="in" name="name" value="${esc(o.buyerName || '')}"></div><div><label class="f">Phone</label><input class="in" name="phone" type="tel" value="${esc(o.buyerPhone || '')}"></div></div>
+    <div class="grid2" style="gap:10px"><div><label class="f">City</label><input class="in" name="city" value="${esc(A.city || '')}"></div><div><label class="f">Street, house, landmark</label><input class="in" name="street" value="${esc(A.street || '')}"></div></div>
+    <label class="f">Note to customer</label><textarea class="in" name="note" rows="2">${esc(o.sellerNote || '')}</textarea>
+    <div class="row between mt"><b id="eot"></b><button class="btn">${ic('check', 'sm')}Save changes</button></div></form>`, (m, close) => {
+    const f = m.querySelector('#eo');
+    const calc = () => { const items = (o.items || []).map((i, k) => ({ ...i, qty: Math.max(0, Math.floor(+f['q' + k].value || 0)), price: Math.max(0, +f['p' + k].value || 0) })).filter(i => i.qty > 0); const sub = Math.round(items.reduce((t, i) => t + i.price * i.qty, 0) * 100) / 100; const fee = Math.max(0, +f.fee.value || 0), d = Math.max(0, +f.disc.value || 0); return { items, sub, fee, d, tot: Math.max(0, Math.round((sub - d + fee) * 100) / 100) }; };
+    const show = () => { m.querySelector('#eot').textContent = 'New total: ' + money(calc().tot, o.currency); }; f.oninput = show; show();
+    f.onsubmit = async (e) => { e.preventDefault(); const c = calc(); if (!c.items.length) return toast('Keep at least one item, or set the order to Cancelled', 'bad');
+      try { await api.updateOrder(o.id, { items: c.items, subtotal: c.sub, deliveryFee: c.fee, discount: c.d, total: c.tot, buyerName: f.name.value.trim(), buyerPhone: f.phone.value.trim(), address: { ...A, city: f.city.value.trim(), street: f.street.value.trim() }, sellerNote: f.note.value.trim() });
+        log(`Edited order #${o.id.slice(-6).toUpperCase()} — total ${money(c.tot, o.currency)}`); toast('Order saved', 'ok'); close(); render(); } catch (err) { console.error(err); toast('Could not save: ' + (err.code || err.message), 'bad'); } };
+  });
+}
 const log = (t) => api.addLog(t);
 const DAY = 864e5;
 const qs = () => new URLSearchParams(location.hash.split('?')[1] || '');
@@ -131,11 +153,12 @@ export async function viewAdmin(tab = 'overview') {
       <td class="small">${o.items.map(i => esc(i.title) + ' ×' + i.qty).join('<br>')}</td><td><b>${money(o.total, o.currency)}</b>${o.coupon ? `<div class="small" style="color:var(--ok)">${esc(o.coupon.code)}</div>` : ''}</td>
       <td class="small">${esc(VEHICLES[o.delivery?.method]?.name || '')}${o.delivery?.driverName ? `<div class="muted">${esc(o.delivery.driverName)}</div>` : ''}</td><td class="small">${esc((PAY[o.payment?.method]?.name || '').split(' —')[0])}<br>${payTag(o.paymentStatus)}</td>
       <td><select class="in" data-st="${esc(o.id)}" style="height:36px;width:150px">${['pending', 'confirmed', 'packed', 'out_for_delivery', 'delivered', 'cancelled'].map(s => `<option value="${s}" ${o.status === s ? 'selected' : ''}>${esc(STATUS[s][0])}</option>`).join('')}</select></td>
-      <td class="row" style="gap:4px"><button class="btn ghost sm" data-o="${esc(o.id)}" aria-label="Edit">${ic('edit', 'sm')}</button><button class="btn ghost sm" data-odel="${esc(o.id)}" aria-label="Delete">${ic('trash', 'sm')}</button></td></tr>`).join('') || '<tr><td colspan="8" class="center muted" style="padding:30px">No orders</td></tr>'}</tbody></table></div>`;
+      <td class="row" style="gap:4px"><button class="btn ghost sm" data-oe="${esc(o.id)}" aria-label="Edit order" title="Edit items, prices, customer">${ic('edit', 'sm')}</button><button class="btn ghost sm" data-o="${esc(o.id)}" aria-label="Delivery and payment" title="Delivery, driver, payment">${ic('truck', 'sm')}</button><button class="btn ghost sm" data-odel="${esc(o.id)}" aria-label="Delete">${ic('trash', 'sm')}</button></td></tr>`).join('') || '<tr><td colspan="8" class="center muted" style="padding:30px">No orders</td></tr>'}</tbody></table></div>`;
     after(() => {
       $('#of').onsubmit = (e) => { e.preventDefault(); location.hash = link('orders', { q: e.target.q.value.trim() }); };
       $$('[data-st]').forEach(s => s.onchange = async () => { await api.updateOrder(s.dataset.st, { status: s.value }, 'Updated by store'); log(`Order #${s.dataset.st.slice(-6).toUpperCase()} → ${STATUS[s.value][0]}`); toast('Order updated', 'ok'); });
       $$('[data-o]').forEach(b => b.onclick = () => manageOrder(orders.find(o => o.id === b.dataset.o), shop));
+      $$('[data-oe]').forEach(b => b.onclick = () => editOrder(orders.find(o => o.id === b.dataset.oe)));
       $$('[data-odel]').forEach(b => b.onclick = async () => { if (await confirmBox('Delete order #' + b.dataset.odel.slice(-6).toUpperCase() + ' for good? (To keep a record, set it to Cancelled instead.)')) { await api.deleteOrder(b.dataset.odel); log('Deleted order #' + b.dataset.odel.slice(-6).toUpperCase()); toast('Order deleted'); render(); } });
       $('#exp').onclick = () => exportCSV('orders', ['Order', 'Date', 'Customer', 'Phone', 'Country', 'City', 'Items', 'Subtotal', 'Discount', 'Delivery', 'Total', 'Currency', 'Payment', 'Payment status', 'Status'], O.map(o => [o.id, new Date(o.createdAt).toISOString().slice(0, 16), o.buyerName, o.buyerPhone, countryName(o.address?.country), o.address?.city, o.items.map(i => i.title + ' x' + i.qty).join('; '), o.subtotal, o.discount || 0, o.deliveryFee, o.total, o.currency, o.payment?.method, o.paymentStatus, o.status]));
     });

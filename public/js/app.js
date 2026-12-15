@@ -6,7 +6,7 @@ import { mountScene } from './scene.js';
 import { LANGS, setupI18n } from './i18n.js';
 import { parseMapLink, isMapLink, setCategories } from './ui.js';
 import { $, $$, esc, ic, CATEGORIES, cat, grad, VEHICLES, PAY, STATUS, statusTag, payTag, productCard, shopCard, shopAvatar, imgOf, placeholder, safeUrl, fmtNum, fmtDate, ago, toast, modal, confirmBox, formData, mapEmbed, mapLink, waLink } from './ui.js';
-import { S, cart, recent, saved, setCountry, theme, allListings, isAdmin, prefs, ACCENTS } from './state.js';
+import { S, cart, recent, saved, setCountry, theme, allListings, isAdmin, prefs, ACCENTS, mergeAccountLists } from './state.js';
 import { viewSell, viewDashboard } from './seller.js';
 import { viewAdmin } from './admin.js';
 import { viewCalendar, viewClock, startReminderWatch, tickClocks } from './tools.js';
@@ -505,10 +505,11 @@ route(/^\/checkout\/(.+)$/, async ([, shopId]) => {
 });
 
 // ---------------- ORDERS ----------------
-route(/^\/orders$/, async () => {
+route(/^\/orders$/, async (m, q = {}) => {
   if (!S.user) return needLogin();
-  const O = await api.myOrders();
-  return `<h1>My orders</h1><div class="card mt">${O.length ? O.map(o => `<a class="li pad" style="padding:14px 18px" href="#/order/${esc(o.id)}"><div class="thumb" style="display:grid;place-items:center">${ic(STATUS[o.status]?.[2] || 'box')}</div><div class="grow"><b>${esc(o.shopName)}</b><div class="small muted">${o.items.length} item(s) · ${fmtDate(o.createdAt)}</div></div><div style="text-align:right">${statusTag(o.status)}<div><b>${money(o.total, o.currency)}</b></div></div></a>`).join('') : empty('No orders yet.')}</div>`;
+  const GR = { confirm: ['To confirm', ['pending']], processing: ['Processing', ['confirmed', 'packed']], shipping: ['On the way', ['out_for_delivery']], delivered: ['Delivered', ['delivered']], cancelled: ['Cancelled', ['cancelled']] };
+  const ALL = await api.myOrders(); const O = q.s && GR[q.s] ? ALL.filter(o => GR[q.s][1].includes(o.status)) : ALL;
+  return `<h1>My orders</h1><div class="chips mt" style="flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none"><a class="chip ${!q.s ? 'on' : ''}" href="#/orders">All (${ALL.length})</a>${Object.entries(GR).map(([k, [t, st]]) => `<a class="chip ${q.s === k ? 'on' : ''}" href="#/orders?s=${k}">${t} (${ALL.filter(o => st.includes(o.status)).length})</a>`).join('')}</div><div class="card mt">${O.length ? O.map(o => `<a class="li pad" style="padding:14px 18px" href="#/order/${esc(o.id)}"><div class="thumb" style="display:grid;place-items:center">${ic(STATUS[o.status]?.[2] || 'box')}</div><div class="grow"><b>${esc(o.shopName)}</b><div class="small muted">${o.items.length} item(s) · ${fmtDate(o.createdAt)}</div></div><div style="text-align:right">${statusTag(o.status)}<div><b>${money(o.total, o.currency)}</b></div></div></a>`).join('') : empty('No orders yet.')}</div>`;
 });
 route(/^\/order\/(.+)$/, async ([, id], q) => {
   if (!S.user) return needLogin();
@@ -588,6 +589,7 @@ route(/^\/saved$/, async () => {
 const fill = (s, v) => String(s || '').replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
 const fullAddr = (u) => [u.street, u.city, u.region, countryName(u.country)].filter(Boolean).join(', ');
 export function welcomeCard(u, again = false) {
+  try { if (u?.uid) localStorage.setItem('jf_wc_' + u.uid, '1'); } catch (e) {}
   const c = { title: 'Welcome, {name}!', message: '', color: '#d97706', ...(S.settings.cards?.welcome || {}) };
   const first = (u.name || '').split(' ')[0], logo = safeUrl(S.settings.logo);
   const rows = [['user', 'Full name', u.name], ['send', 'Email', u.email], ['call', 'Phone', u.phone], ['pin', 'Address', fullAddr(u)], ['calendar', 'Registered', u.createdAt ? fmtDate(u.createdAt) : ''], ['tag', 'Member no.', u.memberNo ? '#' + u.memberNo : (u.uid || '').slice(-6).toUpperCase()]].filter(r => r[2]);
@@ -643,7 +645,7 @@ route(/^\/login$/, async (m, q) => {
           if (d.mapLink && !isMapLink(d.mapLink) && !parseMapLink(d.mapLink)) throw new Error('Map link must be a Google Maps, Apple Maps or OpenStreetMap link');
           const pos = parseMapLink(d.mapLink);
           await api.signUp(d.name.trim(), d.email, d.password, { phone: d.phone.trim(), country: d.country, region: d.region || '', city: d.city.trim(), street: d.street.trim(), mapLink: d.mapLink.trim(), lat: pos?.lat ?? null, lng: pos?.lng ?? null, lang: prefs.get().lang || 'en' });
-          setCountry(d.country); go(next); setTimeout(() => S.user && welcomeCard(S.user), 400);
+          setCountry(d.country); go(next); setTimeout(() => S.user && !document.querySelector('.wcard') && welcomeCard(S.user), 400);
         } else { await api.signIn(d.email, d.password); toast('Welcome!', 'ok'); go(next); }
       } catch (err) { toast(niceAuth(err), 'bad'); btn.disabled = false; }
     };
@@ -672,7 +674,20 @@ const niceAuth = (e) => { const c = e.code || ''; return c.includes('invalid-cre
 // ---------------- ACCOUNT ----------------
 route(/^\/account$/, async () => {
   if (!S.user) return needLogin();
-  const shops = await api.myShops(); const u = S.user;
+  const u = S.user;
+  const [shops, O, all] = await Promise.all([api.myShops().catch(() => []), api.myOrders().catch(() => []), allListings().catch(() => [])]);
+  const G = [['confirm', 'To confirm', 'receipt', ['pending']], ['processing', 'Processing', 'box', ['confirmed', 'packed']], ['shipping', 'On the way', 'truck', ['out_for_delivery']], ['delivered', 'Delivered', 'home', ['delivered']], ['cancelled', 'Cancelled', 'x', ['cancelled']]];
+  const pts = Math.floor(O.filter(o => o.status !== 'cancelled').reduce((t, o) => t + (+o.total || 0), 0) * 10);
+  const byId = (ids) => ids.map(id => all.find(l => l.id === id)).filter(Boolean);
+  const recL = byId(recent.ids()).slice(0, 12), savL = byId(saved.ids()).slice(0, 12);
+  const accExtra = `
+  <div class="acc-stats mt">${[['receipt', 'Orders', O.length, '#/orders'], ['heart', 'Saved', saved.ids().length, '#/saved'], ['history', 'Viewed', recent.ids().length, '#/recent'], ['star', 'Points', pts.toLocaleString('en-US'), '#/orders']].map(([i, t, v, h]) => `<a href="${h}"><b>${v}</b><span>${ic(i, 'sm')}${t}</span></a>`).join('')}</div>
+  <div class="card pad mt"><div class="row between"><h3 style="margin:0">My orders</h3><a class="small" style="color:var(--brand);font-weight:600" href="#/orders">View all ${ic('right', 'sm')}</a></div>
+    <div class="ostat">${G.map(([k, t, i, st]) => { const n = O.filter(o => st.includes(o.status)).length; return `<a href="#/orders?s=${k}"><span class="oi">${ic(i)}${n ? `<i>${n}</i>` : ''}</span>${t}</a>`; }).join('')}</div>
+    ${O.slice(0, 3).map(o => `<a class="li" href="#/order/${esc(o.id)}"><span class="gi sm">${ic(STATUS[o.status]?.[2] || 'box', 'sm')}</span><div class="grow"><b class="small">${esc((o.items || []).map(i => i.title).join(', ').slice(0, 60))}</b><div class="small muted">${fmtDate(o.createdAt)} · ${statusTag(o.status)}</div></div><b>${money(o.total, o.currency)}</b></a>`).join('') || '<p class="muted small" style="margin:10px 0 0">No orders yet. <a style="color:var(--brand);font-weight:600" href="#/browse">Start shopping</a></p>'}</div>
+  ${recL.length ? `<div class="sec-h mt2"><h2>${ic('history')} Recently viewed</h2><a href="#/recent">See all</a></div><div class="hscroll">${recL.map(productCard).join('')}</div>` : ''}
+  ${savL.length ? `<div class="sec-h mt2"><h2>${ic('heart')} Saved for later</h2><a href="#/saved">See all</a></div><div class="hscroll">${savL.map(productCard).join('')}</div>` : ''}
+  <h3 class="mt2">Services</h3>`;
   after(() => {
     const f = $('#prof'); const rb = () => { const r = regionsOf(f.country.value); $('#prg').innerHTML = r.length ? `<select class="in" name="region"><option value="">—</option>${r.map(x => `<option ${x === u.region ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>` : `<input class="in" name="region" value="${esc(u.region || '')}">`; };
     f.country.onchange = rb; rb();
@@ -686,6 +701,7 @@ route(/^\/account$/, async () => {
   return `<div class="card pad prof-head">${uploaderHTML('upPhoto', u.photo, true, 'Change photo')}<div class="grow"><h1>Hi, ${esc(u.name.split(' ')[0])}</h1><div class="muted">${esc(u.email)}</div>
     <div class="small muted">Member since ${u.createdAt ? fmtDate(u.createdAt, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</div>
     <div class="row wrapf mt"><span class="tag ${u.role === 'admin' ? 'warn' : u.role === 'seller' ? 'ok' : 'blue'}">${esc(u.role === 'admin' ? 'Owner' : u.role === 'seller' ? 'Store manager' : 'Customer')}</span><button class="btn ghost sm" id="wcard">${ic('sparkle', 'sm')}My welcome card</button><label class="btn ghost sm">${ic('upload', 'sm')}Take photo<input type="file" accept="image/*" capture="user" id="cam" hidden></label><a class="btn ghost sm" href="#/settings">${ic('settings', 'sm')}Settings</a></div></div></div>
+  ${accExtra}
   <div class="kpis mt"><a class="kpi" href="#/orders"><div class="k">${ic('receipt', 'sm')}My orders</div><div class="v">${ic('right')}</div></a>
     ${shops.length || isAdmin() ? `<a class="kpi" href="#/dashboard" style="border-color:var(--brand)"><div class="k">${ic('store', 'sm')}Store dashboard</div><div class="v">${ic('right')}</div></a>` : ''}
     <a class="kpi" href="#/calendar"><div class="k">${ic('calendar', 'sm')}Calendar</div><div class="v">${ic('right')}</div></a>
@@ -776,7 +792,12 @@ async function boot() {
   if (S.settings.announcement) $('#ann').textContent = S.settings.announcement;
   onData(() => { S.cache.t = 0; });
   let first = true;
-  api.onAuth((u) => { S.user = u; paintUser(); if (first) { first = false; render(); } else render(); });
+  api.onAuth((u) => {
+    S.user = u; paintUser(); mergeAccountLists(u);
+    if (first) { first = false; render(); } else render();
+    // every new account gets the big welcome card once (email or Google sign-up)
+    try { if (u && u.createdAt && Date.now() - u.createdAt < 15 * 60000 && !localStorage.getItem('jf_wc_' + u.uid)) setTimeout(() => S.user && !document.querySelector('.wcard') && welcomeCard(S.user), 900); } catch (e) {}
+  });
   window.addEventListener('hashchange', render);
   paintVisitors(); setInterval(tickClocks, 1000); tickClocks();
   startReminderWatch(); initAI();

@@ -26,8 +26,8 @@ export const cart = {
 // ---- recently viewed (updated every time a product is opened)
 export const recent = {
   ids: () => LS.get('jf_recent', []),
-  add(id) { const a = recent.ids().filter(x => x !== id); a.unshift(id); LS.set('jf_recent', a.slice(0, 24)); },
-  clear() { LS.set('jf_recent', []); },
+  add(id) { const a = recent.ids().filter(x => x !== id); a.unshift(id); LS.set('jf_recent', a.slice(0, 24)); queueSync(); },
+  clear() { LS.set('jf_recent', []); queueSync(); },
 };
 
 export const setCountry = (c) => { S.country = c; LS.set('jf_country', c); };
@@ -49,8 +49,22 @@ export const isAdmin = () => S.user?.role === 'admin';
 export const saved = {
   ids: () => LS.get('jf_saved', []),
   has: (id) => saved.ids().includes(id),
-  toggle(id) { const a = saved.ids(); const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); else a.unshift(id); LS.set('jf_saved', a.slice(0, 200)); document.dispatchEvent(new Event('saved')); return i < 0; },
+  toggle(id) { const a = saved.ids(); const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); else a.unshift(id); LS.set('jf_saved', a.slice(0, 200)); document.dispatchEvent(new Event('saved')); queueSync(); return i < 0; },
 };
+
+// ---- the account keeps its recently viewed and saved items on every device
+let syncT;
+export function queueSync() {
+  clearTimeout(syncT);
+  syncT = setTimeout(() => { if (S.user && api.mode === 'firebase') api.updateProfile({ recent: recent.ids().slice(0, 24), saved: saved.ids().slice(0, 200) }).catch(() => {}); }, 1500);
+}
+export function mergeAccountLists(u) {
+  if (!u) return;
+  const mix = (local, remote, n) => [...new Set([...(local || []), ...(remote || [])])].slice(0, n);
+  const r = mix(recent.ids(), u.recent, 24), s = mix(saved.ids(), u.saved, 200);
+  LS.set('jf_recent', r); LS.set('jf_saved', s);
+  if (JSON.stringify(r) !== JSON.stringify(u.recent || []) || JSON.stringify(s) !== JSON.stringify(u.saved || [])) queueSync();
+}
 
 // ---- personal display settings
 export const ACCENTS = { gold: ['#d97706', '#b45309', '#fff7e6'], blue: ['#2563eb', '#1d4ed8', '#eff4ff'], green: ['#16a34a', '#15803d', '#ecfdf3'], purple: ['#7c3aed', '#6d28d9', '#f5f0ff'], rose: ['#e11d48', '#be123c', '#fff1f3'], teal: ['#0d9488', '#0f766e', '#effcf9'] };

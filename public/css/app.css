@@ -656,3 +656,13 @@ body.at-home .flash{background:linear-gradient(120deg,#ff8a2b,#e8540c)!important
 .steps4{font-size:8px}.steps4 span{white-space:nowrap;word-break:normal}
 .spin{width:34px;height:34px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--or,#ff6a13);margin:6px auto 10px;animation:jfspin .8s linear infinite}
 @keyframes jfspin{to{transform:rotate(360deg)}}
+/* account page (Shein-style) */
+.acc-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.acc-stats a{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 6px;text-align:center;color:var(--text);display:flex;flex-direction:column;gap:4px}
+.acc-stats b{font-size:20px;color:var(--or,var(--brand))}.acc-stats span{font-size:11.5px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:4px}
+.ostat{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:14px 0 6px;text-align:center}
+.ostat a{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--text)}
+.ostat .oi{position:relative;width:44px;height:44px;border-radius:14px;background:var(--chip);display:grid;place-items:center;color:var(--or,var(--brand))}
+.ostat .oi i{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--or,var(--brand));color:#fff;font-size:10.5px;font-style:normal;font-weight:700;display:grid;place-items:center}
+.gi.sm{width:34px;height:34px;border-radius:10px}
+.chip.on{background:var(--or,var(--brand));color:#fff;border-color:transparent}
