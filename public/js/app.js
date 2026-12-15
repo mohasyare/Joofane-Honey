@@ -23,7 +23,7 @@ function shell() {
   <div class="top"><div class="wrap"><span class="ann" id="ann">${esc(APP.tagline)}</span>
     <span class="live hide-m" style="background:none;padding:0;color:#bbf7d0"><span id="hvis">…</span></span>
     <a class="pill" href="#/clock" title="World clock">${ic('clock', 'sm')}<span id="hclock">--:--</span></a>
-    <button class="pill" onclick="langModal()" style="border:0;color:inherit;cursor:pointer">${ic('globe', 'sm')}${esc((prefs.get().lang || 'en').toUpperCase())}${S.country ? ' · ' + flag(S.country) : ''}</button><span class="pill">$ USD</span></div></div>
+    <button class="pill" data-act="lang" style="border:0;color:inherit;cursor:pointer">${ic('globe', 'sm')}${esc((prefs.get().lang || 'en').toUpperCase())}${S.country ? ' · ' + flag(S.country) : ''}</button><span class="pill">$ USD</span></div></div>
   <div class="mhead"><button class="mh-b" id="mmenu" aria-label="Menu">${ic('menu')}</button>
     <a class="mh-loc" href="#/account"><small>Deliver to</small><b><span id="mloc">Home</span>${ic('down', 'sm')}</b></a>
     <a class="mh-logo" href="#/" id="mlogo" aria-label="Home"></a><span class="grow"></span>
@@ -140,7 +140,7 @@ export async function render() {
   view().innerHTML = `<div class="empty">${ic('search')}<h2>Page not found</h2><p><a class="btn mt" href="#/">Go home</a></p></div>`;
 }
 export const errorBox = (e) => `<div class="card pad center"><div class="empty" style="padding:20px">${ic('refresh')}<h3>Something went wrong</h3><p class="muted">${esc(e.message || e)}</p>
-  <p class="muted small">If your internet is weak, wait a moment and try again.</p><button class="btn" onclick="location.reload()">${ic('refresh', 'sm')}Try again</button></div></div>`;
+  <p class="muted small">If your internet is weak, wait a moment and try again.</p><button class="btn" data-act="reload">${ic('refresh', 'sm')}Try again</button></div></div>`;
 const needLogin = () => { toast('Please sign in first'); go('#/login?next=' + encodeURIComponent(location.hash)); return '<div></div>'; };
 const after = (fn) => setTimeout(fn, 0);
 
@@ -561,7 +561,7 @@ route(/^\/order\/(.+)$/, async ([, id], q) => {
       <div class="row between small"><span>Delivery</span><b>${money(o.deliveryFee, o.currency)}</b></div>${o.discount ? `<div class="row between small" style="color:var(--ok)"><span>Discount ${esc(o.coupon?.code || '')}</span><b>−${money(o.discount, o.currency)}</b></div>` : ''}
       <div class="row between" style="font-size:20px;border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><span>Total</span><b>${money(o.total, o.currency)}</b></div>
       <div class="li mt">${ic('wallet')}<div class="grow">${esc(PAY[o.payment?.method]?.name || o.payment?.method || '')}${o.payment?.reference ? `<div class="small muted">Ref: ${esc(o.payment.reference)}</div>` : ''}</div>${payTag(o.paymentStatus)}</div>
-      ${o.paymentStatus === 'unpaid' && PAY[o.payment?.method]?.online && o.status !== 'cancelled' ? `<button class="btn block mt" onclick="window.payNow('${esc(id)}','${esc(PAY[o.payment.method].provider)}')">${ic('lock', 'sm')}Pay now</button>` : ''}
+      ${o.paymentStatus === 'unpaid' && PAY[o.payment?.method]?.online && o.status !== 'cancelled' ? `<button class="btn block mt" data-act="pay" data-id="${esc(id)}" data-prov="${esc(PAY[o.payment.method].provider)}">${ic('lock', 'sm')}Pay now</button>` : ''}
       ${o.status === 'pending' && o.buyerId === S.user.uid ? `<button class="btn ghost block mt" id="cancel">Cancel order</button>` : ''}</div>
     <p class="small muted mt">Placed ${fmtDate(o.createdAt)} · Updated ${ago(o.updatedAt || o.createdAt)}</p></div></div>`;
 });
@@ -696,7 +696,7 @@ route(/^\/login$/, async (m, q) => {
   <label class="f">Email</label><input class="in" name="email" type="email" required autocomplete="email">
   <label class="f">Password</label><input class="in" name="password" type="password" required minlength="6" autocomplete="current-password">
   <button class="btn block mt" id="asub">Sign in</button></form>
-  <div class="row between small mt"><a href="#" id="forgot" class="muted">Forgot password?</a><a href="#" onclick="event.preventDefault();langModal()" class="muted">${ic('globe', 'sm')} Language</a></div>
+  <div class="row between small mt"><a href="#" id="forgot" class="muted">Forgot password?</a><a href="#" data-act="lang" class="muted">${ic('globe', 'sm')} Language</a></div>
   <button class="btn ghost block mt" id="google"><b style="color:#4285f4">G</b> Continue with Google</button>
   ${api.mode === 'demo' ? `<div class="card pad mt" style="background:var(--brand-soft);border:0"><b class="small">Try the demo as:</b><div class="row wrapf mt"><button class="btn sm" data-demo="customer">${ic('user', 'sm')}Customer</button><button class="btn sm ok" data-demo="seller">${ic('store', 'sm')}Store manager</button><button class="btn sm warn" data-demo="admin">${ic('shield', 'sm')}Owner (admin)</button></div></div>` : ''}</div>`;
 });
@@ -814,7 +814,7 @@ async function boot() {
   const T = (p, ms, msg) => Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error(msg)), ms))]);
   S.settings = {}; shell(); paintBrand();
   setupI18n(prefs.get().lang || 'en');
-  const fail = (e) => { view().innerHTML = `${errorBox(e)}<div style="text-align:center;margin:14px"><button class="btn" onclick="location.reload()">${ic('history', 'sm')} Try again</button></div>`; };
+  const fail = (e) => { view().innerHTML = `${errorBox(e)}<div style="text-align:center;margin:14px"><button class="btn" data-act="reload">${ic('history', 'sm')} Try again</button></div>`; };
   view().innerHTML = '<div class="card pad" style="text-align:center;margin:40px auto;max-width:420px"><div class="spin"></div><p class="muted">Loading the store…</p></div>';
   try { await T(api.init(), 20000, 'The app could not connect to Firebase. Check your internet connection and try again.'); } catch (e) { console.error(e); fail(e); return; }
   S.settings = await T(api.settings(), 3000, 'settings timeout').catch(() => ({})); setCategories(S.settings.categories); paintBrand();
@@ -832,6 +832,8 @@ async function boot() {
   window.addEventListener('hashchange', render);
   paintVisitors(); setInterval(tickClocks, 1000); tickClocks();
   startReminderWatch(); initAI();
+  document.addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (!a) return; e.preventDefault();
+    if (a.dataset.act === 'lang') langModal(); else if (a.dataset.act === 'reload') location.reload(); else if (a.dataset.act === 'pay') window.payNow?.(a.dataset.id, a.dataset.prov); });
   document.addEventListener('click', (e) => { if (e.target.closest('[data-ai]')) { e.preventDefault(); window.openAI?.(); } });
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-quick]'); if (!b) return; e.preventDefault(); e.stopPropagation();
