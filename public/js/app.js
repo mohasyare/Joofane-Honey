@@ -511,6 +511,30 @@ route(/^\/orders$/, async (m, q = {}) => {
   const ALL = await api.myOrders(); const O = q.s && GR[q.s] ? ALL.filter(o => GR[q.s][1].includes(o.status)) : ALL;
   return `<h1>My orders</h1><div class="chips mt" style="flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none"><a class="chip ${!q.s ? 'on' : ''}" href="#/orders">All (${ALL.length})</a>${Object.entries(GR).map(([k, [t, st]]) => `<a class="chip ${q.s === k ? 'on' : ''}" href="#/orders?s=${k}">${t} (${ALL.filter(o => st.includes(o.status)).length})</a>`).join('')}</div><div class="card mt">${O.length ? O.map(o => `<a class="li pad" style="padding:14px 18px" href="#/order/${esc(o.id)}"><div class="thumb" style="display:grid;place-items:center">${ic(STATUS[o.status]?.[2] || 'box')}</div><div class="grow"><b>${esc(o.shopName)}</b><div class="small muted">${o.items.length} item(s) · ${fmtDate(o.createdAt)}</div></div><div style="text-align:right">${statusTag(o.status)}<div><b>${money(o.total, o.currency)}</b></div></div></a>`).join('') : empty('No orders yet.')}</div>`;
 });
+// ---------------- PRINTABLE RECEIPT ----------------
+route(/^\/receipt\/(.+)$/, async ([, id]) => {
+  if (!S.user) return needLogin();
+  const o = await api.order(id); if (!o) throw new Error('Order not found.');
+  const cur = o.currency || 'USD', A = o.address || {}, st = S.settings || {};
+  const no = id.slice(-6).toUpperCase(), when = fmtDate(o.createdAt, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const disc = +(o.discount || 0), fee = +(o.deliveryFee || 0), sub = +(o.subtotal ?? (o.items || []).reduce((t, i) => t + i.price * i.qty, 0));
+  after(() => { $('#rprint').onclick = () => window.print(); });
+  return `<div class="rbar no-print"><a class="btn ghost" href="#/order/${esc(id)}">${ic('left', 'sm')} Back</a><button class="btn" id="rprint">${ic('receipt', 'sm')} Print / Save as PDF</button></div>
+  <p class="small muted no-print center">To save a PDF: tap Print, then choose "Save as PDF" as the printer.</p>
+  <article class="rcpt">
+    <div class="r-h"><div class="r-brand"><span class="r-mk">${brandMark()}</span><div><b>${esc(st.brandName || APP.name)}</b><small>${esc(st.brandSub || APP.sub)}</small></div></div>
+      <div class="r-title"><h2>RECEIPT</h2><span>#${esc(no)}</span></div></div>
+    <div class="r-meta"><div><small>Date</small><b>${esc(when)}</b></div><div><small>Status</small><b>${esc(STATUS[o.status]?.[0] || o.status)}</b></div><div><small>Payment</small><b>${esc((PAY[o.payment?.method]?.name || o.payment?.method || '').split(' —')[0])}</b><span class="r-pay ${o.paymentStatus === 'paid' ? 'ok' : ''}">${esc(o.paymentStatus === 'paid' ? 'PAID' : o.paymentStatus === 'pending_verification' ? 'CHECKING' : 'NOT PAID')}</span></div></div>
+    <div class="r-two"><div><small>Billed to</small><b>${esc(o.buyerName || S.user.name || '')}</b><div>${esc(o.buyerPhone || '')}</div><div>${esc(o.buyerEmail || '')}</div></div>
+      <div><small>Deliver to</small><b>${esc([A.street, A.city].filter(Boolean).join(', '))}</b><div>${esc([A.region, countryName(A.country)].filter(Boolean).join(', '))}</div>${A.notes ? `<div>${esc(A.notes)}</div>` : ''}<div>${esc(VEHICLES[o.delivery?.method]?.name || '')}</div></div></div>
+    <table class="r-t"><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>
+      ${(o.items || []).map(i => `<tr><td>${esc(i.title)}</td><td>${+i.qty}</td><td>${money(i.price, cur)}</td><td>${money(i.price * i.qty, cur)}</td></tr>`).join('')}</tbody></table>
+    <div class="r-tot"><div><span>Subtotal</span><b>${money(sub, cur)}</b></div>${disc ? `<div><span>Discount${o.coupon?.code ? ' (' + esc(o.coupon.code) + ')' : ''}</span><b>−${money(disc, cur)}</b></div>` : ''}<div><span>Delivery</span><b>${money(fee, cur)}</b></div><div class="r-grand"><span>Total</span><b>${money(o.total, cur)}</b></div></div>
+    ${o.sellerNote ? `<p class="r-note"><b>Note:</b> ${esc(o.sellerNote)}</p>` : ''}
+    <div class="r-f"><b>Thank you for your order!</b><div>${esc([APP.address, APP.phone, APP.email].filter(Boolean).join(' · '))}</div><div>${esc(location.host)}</div></div>
+  </article>`;
+});
+
 route(/^\/order\/(.+)$/, async ([, id], q) => {
   if (!S.user) return needLogin();
   const o = await api.order(id); if (!o) throw new Error('Order not found.');
@@ -522,6 +546,7 @@ route(/^\/order\/(.+)$/, async ([, id], q) => {
   after(() => { const c = $('#cancel'); if (c) c.onclick = async () => { if (await confirmBox('Cancel this order?')) { await api.updateOrder(id, { status: 'cancelled' }, 'Cancelled by buyer'); toast('Order cancelled'); render(); } }; });
   return `<a class="muted small" href="#/orders">${ic('left', 'sm')} My orders</a>
   <div class="row between wrapf mt"><h1>Order #${esc(id.slice(-6).toUpperCase())}</h1><div class="row">${statusTag(o.status)}${payTag(o.paymentStatus)}</div></div>
+  <a class="btn ghost mt" href="#/receipt/${esc(id)}">${ic('receipt', 'sm')} Print receipt / Save PDF</a>
   <div class="card pad mt">${o.status === 'cancelled' ? `<p class="center" style="color:var(--bad)">${ic('x')} This order was cancelled.</p>` : `<div class="track"><div class="bar" style="width:${Math.max(0, idx) / 4 * 88}%"></div>${steps.map((s, i) => { const h = (o.history || []).filter(x => x.status === s).pop(); return `<div class="st ${i <= idx ? 'done' : ''} ${i === idx ? 'cur' : ''}"><span class="dot">${ic(STATUS[s][2], 'sm')}</span><span>${esc(STATUS[s][0])}</span>${h && i <= idx ? `<small class="muted" style="font-weight:500">${new Date(h.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>` : ''}</div>`; }).join('')}</div>`}</div>
   <div class="grid2 mt" style="align-items:start"><div>
     <div class="card pad"><h3>Delivery</h3><div class="vehicle mt"><div class="vi">${ic(v.icon, 'lg')}</div><div class="grow"><b>${esc(v.name)}</b>
