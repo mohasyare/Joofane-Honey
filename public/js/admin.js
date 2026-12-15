@@ -6,7 +6,7 @@ import { COUNTRIES, regionsOf } from './geo.js';
 import { $, $$, esc, ic, cat, grad, CATEGORIES, VEHICLES, PAY, STATUS, statusTag, payTag, imgOf, fmtNum, fmtDate, ago, toast, modal, confirmBox, formData, uploaderHTML, bindUploader, safeUrl } from './ui.js';
 import { S } from './state.js';
 import { APP } from './config.js';
-import { render, paintBrand, reqTag, welcomeCard } from './app.js';
+import { render, paintBrand, reqTag, welcomeCard, thanksCard, CARD_DESIGNS, SKEP } from './app.js';
 import { listingForm, manageOrder } from './seller.js';
 
 const after = (fn) => setTimeout(fn, 0);
@@ -298,7 +298,7 @@ export async function viewAdmin(tab = 'overview') {
       <h3 class="mt2">Preview</h3><div class="card pad mt" style="background:#0b1120;color:#fff"><div class="logo" id="bprev"></div></div><button class="btn block mt2">${ic('check', 'sm')}Save branding</button></div></form>`;
     after(() => {
       const f = $('#bf');
-      const prev = () => { const d = formData(f); $('#bprev').innerHTML = `${safeUrl(logo) ? `<span class="mk"><img src="${esc(safeUrl(logo))}" alt=""></span>` : `<span class="mk">${ic('drop')}</span>`}<span style="color:#fff">${esc(d.brandName)}<span class="sub" style="color:${esc(d.brandColor)}">${esc(d.brandSub)}</span><small style="color:#94a3b8">${esc(d.brandTagline)}</small></span>`; };
+      const prev = () => { const d = formData(f); $('#bprev').innerHTML = `${safeUrl(logo) ? `<span class="mk"><img src="${esc(safeUrl(logo))}" alt=""></span>` : `<span class="mk" style="color:var(--or)">${SKEP}</span>`}<span style="color:#fff">${esc(d.brandName)}<span class="sub" style="color:${esc(d.brandColor)}">${esc(d.brandSub)}</span><small style="color:#94a3b8">${esc(d.brandTagline)}</small></span>`; };
       f.oninput = prev; prev();
       bindUploader('upLogo', async (file) => { logo = await api.uploadImage(file, 512); prev(); return logo; });
       $('#rmLogo').onclick = () => { logo = ''; $('#upLogo img')?.remove(); prev(); toast('Logo removed — press Save'); };
@@ -359,17 +359,20 @@ export async function viewAdmin(tab = 'overview') {
   else if (tab === 'content') {
     const cards = { welcome: { title: 'Welcome, {name}!', message: '', color: '#d97706', offer: '' }, thanks: { title: 'Thank you, {name}!', message: '', color: '#16a34a' }, ...(settings.cards || {}) };
     const pages = settings.pages || {};
-    body = `<div class="grid2 mt" style="align-items:start"><form id="cf" class="card pad"><h3>${ic('sparkle', 'sm')} Welcome & thank-you cards</h3><p class="small muted">Shown when someone registers and after every order. Use {name} for the person's first name.</p>
+    body = `<div class="grid2 mt" style="align-items:start"><form id="cf" class="card pad"><h3>${ic('sparkle', 'sm')} Welcome & thank-you cards</h3><p class="small muted">Shown when someone registers and after every order. Use {name} for the person's first name and {store} for your store name.</p>
       ${[['welcome', 'Welcome card (new account)'], ['thanks', 'Thank-you card (after order)']].map(([k, t]) => `<h4 class="mt2" style="margin-bottom:4px">${t}</h4><label class="f">Title</label><input class="in" name="${k}_title" maxlength="80" value="${esc(cards[k].title || '')}">
         <label class="f">Message</label><textarea class="in" name="${k}_message" maxlength="400">${esc(cards[k].message || '')}</textarea>${k === 'welcome' ? `<label class="f">Gift / offer line</label><input class="in" name="welcome_offer" maxlength="120" value="${esc(cards.welcome.offer || '')}">` : ''}
+        <label class="f">Design</label><div class="dpick">${CARD_DESIGNS.map(([d, t]) => `<label class="dp d-${d}" style="--c:${esc(cards[k].color || '#d97706')}"><input type="radio" name="${k}_design" value="${d}" ${(cards[k].design || 'honey') === d ? 'checked' : ''}><span class="sw"><i></i><i></i><i></i></span><small>${t}</small></label>`).join('')}</div>
         <div class="row mt"><label class="small">Colour</label><input type="color" class="in" name="${k}_color" value="${esc(cards[k].color || '#d97706')}" style="width:70px;padding:4px"><button type="button" class="btn ghost sm" data-prev="${k}">${ic('eye', 'sm')}Preview</button></div>`).join('')}
+      <p class="small muted mt">The cards always use your logo and store name from <b>Branding</b>, so they change by themselves when you update them.</p>
       <button class="btn block mt2">${ic('check', 'sm')}Save cards</button></form>
     <div><form id="pgf" class="card pad"><h3>${ic('receipt', 'sm')} Information pages</h3>${[['about', 'About us'], ['faq', 'Help & FAQ'], ['terms', 'Terms'], ['privacy', 'Privacy']].map(([k, t]) => `<label class="f">${t} <a class="small" style="color:var(--brand)" href="#/page/${k}">view</a></label><textarea class="in" name="${k}" rows="3" maxlength="5000">${esc(pages[k] || '')}</textarea>`).join('')}<button class="btn block mt">${ic('check', 'sm')}Save pages</button></form>
     <div class="card pad mt"><div class="row between"><h3>${ic('grid', 'sm')} Categories</h3><button class="btn sm" id="addcat">${ic('plus', 'sm')}Add</button></div><p class="small muted">Rename, recolour, change the icon, add or remove categories.</p>
       ${CATEGORIES.map((c, i) => `<div class="li"><span class="ci gi" style="background:${grad(c)}">${ic(c.icon)}</span><div class="grow"><b>${esc(c.name)}</b><div class="small muted">${listings.filter(l => l.category === c.id).length} products</div></div><button class="btn ghost sm" data-cedit="${i}">${ic('edit', 'sm')}</button><button class="btn ghost sm" data-cdel="${i}">${ic('trash', 'sm')}</button></div>`).join('')}</div></div></div>`;
     after(() => {
-      const cf = $('#cf'), read = () => { const d = formData(cf); return { welcome: { title: d.welcome_title, message: d.welcome_message, color: d.welcome_color, offer: d.welcome_offer }, thanks: { title: d.thanks_title, message: d.thanks_message, color: d.thanks_color } }; };
-      $$('[data-prev]').forEach(b => b.onclick = () => { const keep = S.settings.cards; S.settings.cards = read(); if (b.dataset.prev === 'welcome') welcomeCard({ ...S.user }, true); else toast('Thank-you card shows after an order — place a test order to see it'); S.settings.cards = keep; });
+      const cf = $('#cf'), read = () => { const d = formData(cf); return { welcome: { title: d.welcome_title, message: d.welcome_message, color: d.welcome_color, offer: d.welcome_offer, design: d.welcome_design || 'honey' }, thanks: { title: d.thanks_title, message: d.thanks_message, color: d.thanks_color, design: d.thanks_design || 'honey' } }; };
+      cf.addEventListener('input', (e) => { if (/_color$/.test(e.target.name)) { const k = e.target.name.split('_')[0]; $$(`[name=${k}_design]`, cf).forEach(r => r.closest('.dp').style.setProperty('--c', e.target.value)); } });
+      $$('[data-prev]').forEach(b => b.onclick = () => { const keep = S.settings.cards; S.settings.cards = read(); if (b.dataset.prev === 'welcome') welcomeCard({ ...S.user }, true); else thanksCard({ id: 'preview00001', buyerName: S.user?.name || 'Customer', items: [{ title: 'Sidr Honey — 1 kg', qty: 2 }], total: 76, currency: 'USD', createdAt: Date.now(), address: { city: S.user?.city || 'Mogadishu', country: S.user?.country || 'SO' } }); S.settings.cards = keep; });
       cf.onsubmit = async (e) => { e.preventDefault(); await api.saveSettings({ cards: read() }); S.settings = await api.settings(); log('Updated welcome / thank-you cards'); toast('Cards saved', 'ok'); };
       $('#pgf').onsubmit = async (e) => { e.preventDefault(); await api.saveSettings({ pages: formData(e.target) }); S.settings = await api.settings(); log('Updated information pages'); toast('Pages saved', 'ok'); };
       const saveCats = async (list, msg) => { await api.saveSettings({ categories: list }); S.settings = await api.settings(); setCategories(list); log(msg); toast('Saved — reloading menu', 'ok'); setTimeout(() => location.reload(), 600); };

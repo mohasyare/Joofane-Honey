@@ -107,7 +107,7 @@ export function paintBrand() {
   const st = S.settings || {}, name = st.brandName || APP.name, sub = st.brandSub || APP.sub, logo = safeUrl(st.logo);
   const mk = logo ? `<span class="mk"><img src="${esc(logo)}" alt=""></span>` : `<span class="mk">${ic('drop')}</span>`;
   $('#hlogo').innerHTML = `${mk}<span>${esc(name)}<span class="sub">${esc(sub)}</span><small>${esc(st.brandTagline || 'Pure honey · shipped worldwide')}</small></span>`;
-  const ml = $('#mlogo'); if (ml) ml.innerHTML = logo ? `<img src="${esc(logo)}" alt="">` : `<svg viewBox="0 0 48 40" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 35h30"/><path d="M11 35c0-3 1-5 2-6h22c1 1 2 3 2 6"/><path d="M13 29c0-3 1-5 3-6h16c2 1 3 3 3 6"/><path d="M16 23c0-3 2-6 4-7h8c2 1 4 4 4 7"/><path d="M20 16c0-3 2-6 4-7 2 1 4 4 4 7"/><path d="M21 35v-4a3 3 0 0 1 6 0v4"/></svg>`;
+  const ml = $('#mlogo'); if (ml) ml.innerHTML = brandMark();
   $('#flogo').innerHTML = `${mk}${esc(name)} <span class="sub" style="color:#fbbf24">${esc(sub)}</span>`;
   document.title = name.charAt(0) + name.slice(1).toLowerCase() + ' ' + sub.toLowerCase().replace(/(^|\s)\S/g, s => s.toUpperCase());
   if (logo) { let l = document.querySelector('link[rel=icon]'); if (l) l.href = logo; }
@@ -586,24 +586,30 @@ route(/^\/saved$/, async () => {
 
 // ---------------- AUTH & ACCOUNT ----------------
 // ---------------- WELCOME & THANK-YOU CARDS ----------------
-const fill = (s, v) => String(s || '').replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+const storeName = () => { const n = (S.settings.brandName || APP.name || '').trim(), sub = (S.settings.brandSub || '').trim(); const t = (x) => x.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()); return t(sub && !n.toLowerCase().includes(sub.toLowerCase()) ? `${n} ${sub}` : n); };
+// {name} {fullname} {store} — the store name always follows Branding (old default text is updated too)
+const fill = (s, v) => String(s || '').replace(/Joofane Honey/g, '{store}').replace(/\{(\w+)\}/g, (_, k) => k === 'store' ? storeName() : (v[k] ?? ''));
 const fullAddr = (u) => [u.street, u.city, u.region, countryName(u.country)].filter(Boolean).join(', ');
+export const SKEP = '<svg viewBox="0 0 48 40" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 35h30"/><path d="M11 35c0-3 1-5 2-6h22c1 1 2 3 2 6"/><path d="M13 29c0-3 1-5 3-6h16c2 1 3 3 3 6"/><path d="M16 23c0-3 2-6 4-7h8c2 1 4 4 4 7"/><path d="M20 16c0-3 2-6 4-7 2 1 4 4 4 7"/><path d="M21 35v-4a3 3 0 0 1 6 0v4"/></svg>';
+export const brandMark = () => { const l = safeUrl(S.settings.logo); return l ? `<img src="${esc(l)}" alt="">` : SKEP; };
+const cardBrand = () => `<span class="mk">${brandMark()}</span><div><b>${esc(S.settings.brandName || APP.name)}</b><small>${esc(S.settings.brandSub || APP.sub)}</small></div>`;
+export const CARD_DESIGNS = [['honey', 'Honey glow'], ['midnight', 'Midnight gold'], ['pearl', 'Pearl white'], ['aurora', 'Aurora'], ['ticket', 'Ticket'], ['royal', 'Royal frame']];
 export function welcomeCard(u, again = false) {
   try { if (u?.uid) localStorage.setItem('jf_wc_' + u.uid, '1'); } catch (e) {}
   const c = { title: 'Welcome, {name}!', message: '', color: '#d97706', ...(S.settings.cards?.welcome || {}) };
   const first = (u.name || '').split(' ')[0], logo = safeUrl(S.settings.logo);
   const rows = [['user', 'Full name', u.name], ['send', 'Email', u.email], ['call', 'Phone', u.phone], ['pin', 'Address', fullAddr(u)], ['calendar', 'Registered', u.createdAt ? fmtDate(u.createdAt) : ''], ['tag', 'Member no.', u.memberNo ? '#' + u.memberNo : (u.uid || '').slice(-6).toUpperCase()]].filter(r => r[2]);
-  modal(again ? 'My welcome card' : 'Welcome!', `<div class="wcard" style="--c:${esc(c.color)}"><div class="wtop"><span class="mk">${logo ? `<img src="${esc(logo)}" alt="">` : ic('drop')}</span><div><b>${esc(S.settings.brandName || APP.name)}</b><small>${esc(S.settings.brandSub || APP.sub)}</small></div><span class="grow"></span>${safeUrl(u.photo) ? `<img class="wav" src="${esc(safeUrl(u.photo))}" alt="">` : `<span class="wav">${esc(first[0] || '?')}</span>`}</div>
+  modal(again ? 'My welcome card' : 'Welcome!', `<div class="wcard d-${esc(c.design || 'honey')}" style="--c:${esc(c.color)}"><div class="wtop">${cardBrand()}<span class="grow"></span>${safeUrl(u.photo) ? `<img class="wav" src="${esc(safeUrl(u.photo))}" alt="">` : `<span class="wav">${esc(first[0] || '?')}</span>`}</div>
     <h2>${esc(fill(c.title, { name: first, fullname: u.name }))}</h2><p>${esc(fill(c.message, { name: first, fullname: u.name }))}</p>
     <div class="wrows">${rows.map(([i, k, v]) => `<div>${ic(i, 'sm')}<span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
     ${u.mapLink ? `<a class="wmap" target="_blank" rel="noopener" href="${esc(u.mapLink)}">${ic('map', 'sm')} Open in Maps</a>` : ''}
     ${c.offer ? `<div class="woffer">${ic('tag', 'sm')} ${esc(c.offer)}</div>` : ''}</div>
     <button class="btn block mt" data-close>${ic('check', 'sm')}${again ? 'Close' : 'Start shopping'}</button>`, (m, close) => { m.querySelector('[data-close]').onclick = close; confetti(m); });
 }
-function thanksCard(o) {
+export function thanksCard(o) {
   const c = { title: 'Thank you, {name}!', message: '', color: '#16a34a', ...(S.settings.cards?.thanks || {}) };
   const first = (o.buyerName || S.user?.name || '').split(' ')[0];
-  modal('Thank you!', `<div class="wcard" style="--c:${esc(c.color)}"><div class="wcheck">${ic('check', 'lg')}</div>
+  modal('Thank you!', `<div class="wcard d-${esc(c.design || 'honey')}" style="--c:${esc(c.color)}"><div class="wtop">${cardBrand()}</div><div class="wcheck">${ic('check', 'lg')}</div>
     <h2 class="center">${esc(fill(c.title, { name: first }))}</h2><p class="center">${esc(fill(c.message, { name: first }))}</p>
     <div class="wrows"><div>${ic('receipt', 'sm')}<span>Order</span><b>#${esc(o.id.slice(-6).toUpperCase())}</b></div><div>${ic('box', 'sm')}<span>Items</span><b>${o.items.reduce((s, i) => s + i.qty, 0)}</b></div><div>${ic('wallet', 'sm')}<span>Total</span><b>${money(o.total, o.currency)}</b></div><div>${ic('clock', 'sm')}<span>Time</span><b>${fmtDate(o.createdAt)}</b></div><div>${ic('pin', 'sm')}<span>Delivery</span><b>${esc([o.address?.street, o.address?.city, countryName(o.address?.country)].filter(Boolean).join(', '))}</b></div></div>
     <div class="steps5">${['Order placed', 'Confirmed', 'Packed', 'On the way', 'Delivered'].map((s, i) => `<span class="${i === 0 ? 'on' : ''}"><i>${i + 1}</i>${s}</span>`).join('')}</div></div>
@@ -787,7 +793,7 @@ async function boot() {
   view().innerHTML = '<div class="card pad" style="text-align:center;margin:40px auto;max-width:420px"><div class="spin"></div><p class="muted">Loading the store…</p></div>';
   try { await T(api.init(), 20000, 'The app could not connect to Firebase. Check your internet connection and try again.'); } catch (e) { console.error(e); fail(e); return; }
   S.settings = await T(api.settings(), 3000, 'settings timeout').catch(() => ({})); setCategories(S.settings.categories); paintBrand();
-  addEventListener('jf:fresh', () => { S.cache.t = 0; const h = location.hash || '#/'; const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (!busy && !document.querySelector('.modal-bg, .drawer') && /^#\/($|browse|p\/|wholesale|\?)/.test(h)) render(); });
+  addEventListener('jf:fresh', (ev) => { if (ev.detail?.key === 'settings' && ev.detail.value) { S.settings = { ...S.settings, ...ev.detail.value }; setCategories(S.settings.categories); paintBrand(); } S.cache.t = 0; const h = location.hash || '#/'; const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (!busy && !document.querySelector('.modal-bg, .drawer') && /^#\/($|browse|p\/|wholesale|\?)/.test(h)) render(); });
   api.reviews().then((RV) => { const m = {}, n = {}; for (const r of RV) { m[r.listingId] = (m[r.listingId] || 0) + r.rating; n[r.listingId] = (n[r.listingId] || 0) + 1; } window.__ratings = Object.fromEntries(Object.keys(m).map(k => [k, m[k] / n[k]])); }).catch(() => {});
   if (S.settings.announcement) $('#ann').textContent = S.settings.announcement;
   onData(() => { S.cache.t = 0; });

@@ -182,7 +182,7 @@ class FirebaseBackend {
   _ls(k, v) { try { localStorage.setItem('jf_c_' + k, JSON.stringify(v)); } catch (e) {} }
   async _swr(key, fetcher, fallback, ms = 1200) {
     const cached = this._lg(key); let usedFb = false; if (this.slow && !this.dbOk) ms = 0;
-    const p = fetcher().then(v => { const changed = JSON.stringify(v) !== JSON.stringify(cached); this._ls(key, v); if ((cached != null || usedFb) && changed) { this.dbOk = true; dispatchEvent(new Event('jf:fresh')); } this.dbOk = true; return v; });
+    const p = fetcher().then(v => { const changed = JSON.stringify(v) !== JSON.stringify(cached); this._ls(key, v); if ((cached != null || usedFb) && changed) { this.dbOk = true; dispatchEvent(new CustomEvent('jf:fresh', { detail: { key, value: v } })); } this.dbOk = true; return v; });
     if (cached != null) { p.catch(e => console.warn(key, e.message)); return cached; }
     try { return await Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error('slow')), ms))]); }
     catch (e) { this.slow = true; p.catch(err => console.warn(key, err.message)); const fb = fallback ? fallback() : null; if (fb != null) { usedFb = true; return fb; } throw e; }
@@ -347,17 +347,22 @@ class FirebaseBackend {
   }
   // settings & users
   async settings() { const def = () => ({ ...seedOnce().settings.platform }); try { return (await this._swr('settings', () => this._get('settings', 'platform'), def)) || def(); } catch (e) { return def(); } }
-  async saveSettings(s) { await this.F.setDoc(this._d('settings', 'platform'), this._clean(s), { merge: true }); emit(); }
+  async saveSettings(s) { await this.F.setDoc(this._d('settings', 'platform'), this._clean(s), { merge: true }); this._ls('settings', { ...(this._lg('settings') || {}), ...this._clean(s) }); emit(); }
   async users() { return this._docs(this.F.query(this._c('users'), this.F.limit(1000))).then(a => a.map(u => ({ uid: u.id, ...u }))); }
   async setRole(uid, role) { await this.F.updateDoc(this._d('users', uid), { role }); emit(); }
   async updateUser(uid, p) { const { uid: x, ...rest } = p; await this.F.updateDoc(this._d('users', uid), this._clean(rest)); emit(); }
   async deleteUser(uid) { await this.F.deleteDoc(this._d('users', uid)); emit(); } // removes the profile; the sign-in account is removed in Firebase console › Authentication
   async deleteOrder(id) { await this.F.deleteDoc(this._d('orders', id)); emit(); }
   async uploadImage(file, max = 1200) {
-    const blob = await shrinkImage(file, max, true);
-    await this._stor(); const r = this.S.ref(this.storage, `uploads/${this.user.uid}/${now()}_${uid8()}.jpg`);
-    await this.S.uploadBytes(r, blob, { contentType: 'image/jpeg' });
-    return this.S.getDownloadURL(r);
+    if (!this.noStorage) {
+      try {
+        const blob = await shrinkImage(file, max, true);
+        await this._stor(); const r = this.S.ref(this.storage, `uploads/${this.user.uid}/${now()}_${uid8()}.jpg`);
+        await Promise.race([this.S.uploadBytes(r, blob, { contentType: 'image/jpeg' }), new Promise((_, j) => setTimeout(() => j(new Error('storage timeout')), 9000))]);
+        return await this.S.getDownloadURL(r);
+      } catch (e) { console.warn('Cloud Storage not available, saving picture in the database', e.code || e.message); this.noStorage = true; }
+    }
+    return shrinkImage(file, Math.min(max, 720)); // small JPEG data link (free Spark plan)
   }
   async askAI(messages, context) { try { await this._fns(); const r = await this.Fn.httpsCallable(this.fns, 'assistant')({ messages, context }); return r.data?.reply || null; } catch (e) { console.warn('AI', e); return null; } }
   // Copies your OLD Joofane "products" into the new marketplace under one shop. Nothing is deleted.
@@ -452,7 +457,7 @@ function seed() {
     reminders: {},
     stats: { visitors: 5320 },
     settings: { platform: { earningModel: 'free', commissionPct: 0, subscriptionFee: 0, autoApprove: false, storeOpen: true, lowStock: 10, closedMessage: '',
-      cards: { welcome: { title: 'Welcome to the family, {name}!', message: 'Thank you for joining Joofane Honey. Enjoy pure Somali honey, delivered to your door anywhere in the world.', color: '#d97706', offer: 'Use code WELCOME10 for 10% off your first order.' }, thanks: { title: 'Thank you, {name}!', message: 'Your order is confirmed. We are preparing it with care — you can follow every step of the delivery in My orders.', color: '#16a34a' } },
+      cards: { welcome: { title: 'Welcome to the family, {name}!', message: 'Thank you for joining {store}. Enjoy pure Somali honey, delivered to your door anywhere in the world.', color: '#d97706', offer: 'Use code WELCOME10 for 10% off your first order.' }, thanks: { title: 'Thank you, {name}!', message: 'Your order is confirmed. We are preparing it with care — you can follow every step of the delivery in My orders.', color: '#16a34a' } },
       pages: { about: 'Joofane Honey brings pure Sidr and Qasil honey from the mountains of Somalia to families and businesses — in Mogadishu within hours, and worldwide by courier.', faq: 'How fast is delivery? In Mogadishu, about 2 hours by motorbike. Worldwide, 3–10 days by courier.\nIs the honey pure? Yes — raw, unheated and lab-tested every harvest.\nHow do I pay? EVC Plus, ZAAD, Sahal, WAAFI, card or cash on delivery.', terms: 'Orders are confirmed once payment is verified (or on delivery for cash). Damaged items are replaced within 7 days.', privacy: 'We use your name, phone and address only to deliver your orders. We never sell your data. You can ask us to delete your account at any time.' }, freeOver: 50, flash: { name: 'Honey Week', pct: 10, cat: 'honey', ends: saleEnds }, announcement: 'Pure honey delivered today in Mogadishu · Shipped worldwide' } },
   };
 }
