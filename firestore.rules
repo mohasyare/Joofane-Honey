@@ -120,6 +120,16 @@ service cloud.firestore {
     }
 
     // ---------- product reviews ----------
+    // ---------- customer feedback (choices, text, hand-written note) ----------
+    match /feedback/{id} {
+      allow create: if signedIn() && request.resource.data.userId == me() && request.resource.data.status == 'new'
+        && request.resource.data.type is string && request.resource.data.type.size() < 40
+        && request.resource.data.text is string && request.resource.data.text.size() <= 2000
+        && (!('drawing' in request.resource.data) || (request.resource.data.drawing is string && request.resource.data.drawing.size() < 300000));
+      allow read: if signedIn() && (resource.data.userId == me() || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
     match /reviews/{id} {
       allow read: if true;
       allow create: if signedIn() && request.resource.data.uid == me()

@@ -23,7 +23,7 @@ export const functionsRegion = 'europe-west1';
 export const appCheckSiteKey = '';
 
 export const APP = {
-  name: 'JOOFANE',
+  name: 'HOOYO',
   sub: 'HONEY',
   tagline: 'Pure Somali honey · shipped worldwide',
   storeId: 's_store',   // the store's shop document id in Firestore

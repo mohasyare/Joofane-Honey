@@ -175,7 +175,7 @@ exports.assistant = onCall({ region: REGION, secrets: [GEMINI_API_KEY], memory: 
   const n = await db.runTransaction(async t => { const c = ((await t.get(uref)).data()?.n || 0) + 1; t.set(uref, { n: c, day }); return c; });
   if (n > 60) throw new HttpsError('resource-exhausted', 'Daily AI limit reached');
   const { messages = [], context = {} } = req.data || {};
-  const system = `You are the Joofane Honey helper. Joofane Honey is a worldwide online store that sells only pure Somali honey (Sidr, Qasil, Black seed), honeycomb, honey gift boxes and wholesale honey.
+  const system = `You are the Hooyo Honey helper. Hooyo Honey is a worldwide online store that sells only pure Somali honey (Sidr, Qasil, Black seed), honeycomb, honey gift boxes and wholesale honey.
 Answer briefly and kindly in the language the user writes (Somali or English). Help people find products, compare prices, explain delivery (pickup, motorbike, car, truck; each shop sets fees and countries) and payment (EVC Plus, ZAAD, Sahal, WAAFI with SMS reference; cards via Stripe, Flutterwave, Paystack; cash on delivery), track orders (My orders page), open a shop (Open your shop page), and use the calendar reminders.
 When you recommend a product from the list below, add its id like [[id]] after its name. Never invent products, prices or shops not in the list. User country: ${String(context.country || 'any').slice(0, 4)}.
 PRODUCTS (id|title|price|shop|country):

@@ -3,7 +3,7 @@ import { $, $$, esc, ic, toast, modal, formData, fmtDate } from './ui.js';
 import { S, zones, notified } from './state.js';
 import { render, routeTo } from './app.js';
 
-const after = (fn) => setTimeout(fn, 0);
+const after = (fn) => (window.__after ? window.__after(fn) : setTimeout(fn, 0));
 const pad = (n) => String(n).padStart(2, '0');
 const localInput = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
@@ -65,7 +65,7 @@ export function startReminderWatch() {
       const due = (await api.reminders()).filter(r => r.at <= Date.now() && r.at > Date.now() - 864e5 && !notified.has(r.id));
       for (const r of due) {
         notified.add(r.id); toast('⏰ ' + r.title);
-        if ('Notification' in window && Notification.permission === 'granted') { try { new Notification('Joofane reminder', { body: r.title, icon: 'icons/icon-192.png' }); } catch (e) {} }
+        if ('Notification' in window && Notification.permission === 'granted') { try { new Notification('Hooyo Honey reminder', { body: r.title, icon: 'icons/icon-192.png' }); } catch (e) {} }
       }
     } catch (e) {}
   };

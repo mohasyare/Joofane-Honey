@@ -44,13 +44,13 @@ async function localAnswer(text) {
 
 export function initAI() {
   document.body.insertAdjacentHTML('beforeend', `<button class="ai-fab" id="aifab" aria-label="AI helper">${ic('sparkle')}</button>
-  <section class="ai-panel" id="aip" aria-label="AI helper"><div class="ai-head">${ic('bot')}<div class="grow"><b>Honey helper</b><div class="small" style="opacity:.85">Products, delivery & wholesale · English / Somali</div></div><button class="x" id="aix" style="background:rgba(255,255,255,.18);color:#fff">${ic('x', 'sm')}</button></div>
+  <section class="ai-panel" id="aip" aria-label="AI helper"><div class="ai-head">${ic('bot')}<div class="grow"><b>Hooyo helper</b><div class="small" style="opacity:.85">Products, delivery & wholesale · English / Somali</div></div><button class="x" id="aix" style="background:rgba(255,255,255,.18);color:#fff">${ic('x', 'sm')}</button></div>
   <div class="ai-body" id="aib"></div>
   <div class="ai-sugg">${['Sidr honey', 'Honey under 25', 'Ship to Sweden?', 'Wholesale honey', 'Track my order'].map(s => `<button class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>
   <form class="ai-in" id="aif"><input name="q" placeholder="Ask anything… / Wax i weydii…" autocomplete="off" maxlength="500"><button class="btn" aria-label="Send">${ic('send', 'sm')}</button></form></section>`);
   const p = $('#aip'), body = $('#aib'), hist = [];
   const add = (who, html) => { const d = document.createElement('div'); d.className = 'msg ' + who; d.innerHTML = html; body.appendChild(d); body.scrollTop = body.scrollHeight; return d; };
-  const open = () => { p.classList.add('open'); if (!body.children.length) add('bot', esc(`Salaam${S.user ? ' ' + S.user.name.split(' ')[0] : ''}! I'm the Joofane Honey helper. Ask me about our honey ("malab"), honeycomb, prices, worldwide shipping, wholesale or your order.`)); setTimeout(() => $('#aif').q.focus(), 50); };
+  const open = () => { p.classList.add('open'); if (!body.children.length) add('bot', esc(`Salaam${S.user ? ' ' + S.user.name.split(' ')[0] : ''}! I'm the Hooyo Honey helper. Ask me about our honey ("malab"), honeycomb, prices, worldwide shipping, wholesale or your order.`)); setTimeout(() => $('#aif').q.focus(), 50); };
   window.openAI = open;
   $('#aifab').onclick = () => p.classList.contains('open') ? p.classList.remove('open') : open();
   $('#aix').onclick = () => p.classList.remove('open');

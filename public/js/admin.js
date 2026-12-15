@@ -6,10 +6,10 @@ import { COUNTRIES, regionsOf } from './geo.js';
 import { $, $$, esc, ic, cat, grad, CATEGORIES, VEHICLES, PAY, STATUS, statusTag, payTag, imgOf, fmtNum, fmtDate, ago, toast, modal, confirmBox, formData, uploaderHTML, bindUploader, safeUrl } from './ui.js';
 import { S } from './state.js';
 import { APP } from './config.js';
-import { render, paintBrand, reqTag, welcomeCard, thanksCard, CARD_DESIGNS, SKEP } from './app.js';
+import { render, paintBrand, reqTag, welcomeCard, thanksCard, CARD_DESIGNS, SKEP, fbItem } from './app.js';
 import { listingForm, manageOrder } from './seller.js';
 
-const after = (fn) => setTimeout(fn, 0);
+const after = (fn) => (window.__after ? window.__after(fn) : setTimeout(fn, 0));
 
 // edit any order: items, quantities, prices, delivery fee, discount, customer and address
 function editOrder(o) {
@@ -51,15 +51,28 @@ function exportCSV(name, head, rows) {
 
 export async function viewAdmin(tab = 'overview') {
   const sid = APP.storeId;
-  const [shop, orders, users, listings, settings, reqs] = await Promise.all([api.shop(sid), api.allOrders(), api.users(), api.listings({ includeHidden: true }), api.settings(), api.shopRequests(sid).catch(() => [])]);
+  const [shop, orders, users, listings, settings, reqs, FB] = await Promise.all([api.shop(sid), api.allOrders(), api.users(), api.listings({ includeHidden: true }), api.settings(), api.shopRequests(sid).catch(() => []), api.allFeedback().catch(() => [])]);
   const low = +(settings.lowStock ?? 10);
   const lowItems = listings.filter(l => l.kind !== 'service' && (l.stock ?? 0) <= low);
   const pendingOrders = orders.filter(o => o.status === 'pending'), verify = orders.filter(o => o.paymentStatus === 'pending_verification' && o.status !== 'cancelled'), newReq = reqs.filter(r => r.status === 'new');
-  const TABS = [['overview', 'chart', 'Dashboard'], ['products', 'box', 'Products'], ['inventory', 'grid', 'Inventory', lowItems.length], ['orders', 'receipt', 'Orders', pendingOrders.length], ['delivery', 'truck', 'Delivery board', orders.filter(o => ['confirmed', 'packed', 'out_for_delivery'].includes(o.status)).length], ['customers', 'users', 'Customers'], ['wholesale', 'truck', 'Wholesale', newReq.length], ['coupons', 'tag', 'Discounts'], ['ads', 'sparkle', 'Ads'], ['reviews', 'star', 'Reviews'], ['reports', 'chart', 'Reports'], ['branding', 'sparkle', 'Branding'], ['users', 'users', 'People'], ['content', 'edit', 'Content'], ['settings', 'settings', 'Settings'], ['activity', 'history', 'Activity']];
+  const TABS = [['overview', 'chart', 'Dashboard'], ['products', 'box', 'Products'], ['inventory', 'grid', 'Inventory', lowItems.length], ['orders', 'receipt', 'Orders', pendingOrders.length], ['delivery', 'truck', 'Delivery board', orders.filter(o => ['confirmed', 'packed', 'out_for_delivery'].includes(o.status)).length], ['customers', 'users', 'Customers'], ['wholesale', 'truck', 'Wholesale', newReq.length], ['coupons', 'tag', 'Discounts'], ['ads', 'sparkle', 'Ads'], ['reviews', 'star', 'Reviews'], ['reports', 'chart', 'Reports'], ['branding', 'sparkle', 'Branding'], ['users', 'users', 'People'], ['content', 'edit', 'Content'], ['settings', 'settings', 'Settings'], ['feedback', 'send', 'Feedback', FB.filter(x => (x.status || 'new') === 'new').length], ['activity', 'history', 'Activity']];
+  if (api.mode === 'firebase' && shop && /joofane/i.test(shop.name || '') && !window.__renamed) {
+    window.__renamed = true;
+    (async () => { try {
+      const nm = (shop.name || '').replace(/joofane/ig, 'Hooyo');
+      await api.saveShop({ id: shop.id, name: nm });
+      for (const l of listings) if (/joofane/i.test(l.shopName || '')) await api.saveListing({ id: l.id, shopId: l.shopId, shopName: nm });
+      const fix = (o) => JSON.parse(JSON.stringify(o || {}).replace(/Joofane Honey/g, 'Hooyo Honey').replace(/Joofane/g, 'Hooyo'));
+      const patch = {}; if (settings.pages) patch.pages = fix(settings.pages); if (settings.cards) patch.cards = fix(settings.cards);
+      if (/joofane/i.test(settings.brandName || '')) patch.brandName = 'HOOYO';
+      if (Object.keys(patch).length) await api.saveSettings(patch);
+      S.settings = { ...S.settings, ...patch }; paintBrand(); log('Renamed store to ' + nm); toast('Store name updated to ' + nm, 'ok');
+    } catch (e) { console.warn('rename', e); } })();
+  }
   if (api.mode === 'firebase' && (!shop || !listings.length)) {
     after(() => { const b = $('#seed'); if (b) b.onclick = async () => { b.disabled = true; b.textContent = 'Setting up… (about 20 seconds)'; try { const n = await api.seedStore(); toast(`Your store is ready with ${n} products`, 'ok'); render(); } catch (e) { console.error(e); b.disabled = false; b.textContent = 'Try again'; toast('Setup failed: ' + (e.code || e.message), 'err'); } }; });
     return `<div class="card pad" style="max-width:560px;margin:30px auto;text-align:center"><span class="gi" style="margin:0 auto 10px">${ic('box')}</span><h2>Set up your honey store</h2>
-      <p class="muted">Your Firebase database is connected and empty. Tap once to add the Joofane Honey shop with its 11 honey products and services, ads, discount codes and settings. You can edit or delete anything afterwards.</p>
+      <p class="muted">Your Firebase database is connected and empty. Tap once to add the Hooyo Honey shop with its 11 honey products and services, ads, discount codes and settings. You can edit or delete anything afterwards.</p>
       <button class="btn" id="seed" style="width:100%">${ic('sparkle', 'sm')} Set up my honey store</button></div>`;
   }
   let body = '';
@@ -405,6 +418,21 @@ export async function viewAdmin(tab = 'overview') {
   }
 
   // ---------------- ACTIVITY ----------------
+  else if (tab === 'feedback') {
+    const fs = qs().get('s') || 'all', L = FB.filter(x => fs === 'all' || (x.status || 'new') === fs);
+    const avg = FB.filter(x => x.rating).length ? (FB.filter(x => x.rating).reduce((t, x) => t + x.rating, 0) / FB.filter(x => x.rating).length).toFixed(1) : '–';
+    body = `<div class="kpis mt"><div class="kpi"><div class="k">${ic('send', 'sm')}Feedback</div><div class="v">${FB.length}</div></div><div class="kpi"><div class="k">${ic('bell', 'sm')}New</div><div class="v">${FB.filter(x => (x.status || 'new') === 'new').length}</div></div><div class="kpi"><div class="k">${ic('star', 'sm')}Average stars</div><div class="v">${avg}</div></div></div>
+      <div class="chips mt">${[['all', 'All'], ['new', 'New'], ['read', 'Seen'], ['resolved', 'Resolved']].map(([k, t]) => `<a class="chip ${fs === k ? 'on' : ''}" href="${link('feedback', { s: k })}">${t} (${k === 'all' ? FB.length : FB.filter(x => (x.status || 'new') === k).length})</a>`).join('')}</div>
+      <div style="max-width:760px">${L.map(x => fbItem(x, true)).join('') || '<div class="card pad mt center muted">No feedback yet.</div>'}</div>`;
+    after(() => {
+      $$('.fbi').forEach(card => { const id = card.dataset.fb, x = FB.find(f => f.id === id);
+        $$('[data-fbs]', card).forEach(b => b.onclick = async () => { await api.updateFeedback(id, { status: b.dataset.fbs }); log('Feedback marked ' + b.dataset.fbs); toast('Updated', 'ok'); render(); });
+        card.querySelector('[data-fbr]').onclick = () => modal('Reply to ' + (x.name || 'customer'), `<form id="fbrf"><textarea class="in" name="reply" rows="4" maxlength="1000" required placeholder="Your reply…">${esc(x.reply || '')}</textarea><button class="btn block mt">${ic('send', 'sm')}Send reply</button></form>`, (m, close) => {
+          m.querySelector('#fbrf').onsubmit = async (e) => { e.preventDefault(); await api.updateFeedback(id, { reply: e.target.reply.value.trim(), status: 'resolved' }); log('Replied to feedback from ' + (x.name || '')); toast('Reply sent — the customer sees it on their Feedback page', 'ok'); close(); render(); }; });
+        card.querySelector('[data-fbd]').onclick = async () => { if (await confirmBox('Delete this feedback?')) { await api.deleteFeedback(id); log('Deleted feedback'); toast('Deleted'); render(); } };
+      });
+    });
+  }
   else if (tab === 'activity') {
     const G = await api.logs();
     body = `<p class="muted mt">Every change made in the admin — who did it and when.</p><div class="card pad mt">${G.map(g => `<div class="li"><span class="gi" style="width:36px;height:36px;border-radius:11px">${ic('history', 'sm')}</span><div class="grow"><b class="small">${esc(g.text)}</b><div class="small muted">${esc(g.by || '')} · ${fmtDate(g.at)}</div></div></div>`).join('') || '<p class="muted center">No activity yet.</p>'}</div>`;

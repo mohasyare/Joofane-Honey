@@ -55,9 +55,9 @@ function shell() {
     <div><h4>Accepted payment methods</h4><p class="small" style="color:#94a3b8;margin:0">Mobile money, cards and cash:</p>
       <div class="paychips"><span>EVC Plus</span><span>ZAAD</span><span>Sahal</span><span>WAAFI</span><span>Visa / Mastercard</span><span>Flutterwave</span><span>Paystack</span><span>Cash on delivery</span></div></div>
     <div><h4>Shop</h4><a href="#/browse?cat=honey">Honey</a><a href="#/browse?cat=comb">Honeycomb</a><a href="#/browse?cat=gifts">Gift boxes</a><a href="#/wholesale">Wholesale & weekly delivery</a><a href="#/shipping">Worldwide shipping</a><a href="#/orders">Track my order</a><a href="#/calendar">Calendar & reminders</a><a href="#/clock">World clock</a><a href="#" data-ai>AI assistant</a><a href="#/page/about">About us</a><a href="#/page/faq">Help & FAQ</a><a href="#/page/terms">Terms</a><a href="#/page/privacy">Privacy</a>
-      ${APP.supportWhatsApp ? `<a class="btn wa sm" style="display:inline-flex;color:#fff;margin-top:10px" target="_blank" rel="noopener" href="${waLink(APP.supportWhatsApp, 'Hello Joofane')}">${ic('whatsapp', 'sm')}Chat on WhatsApp</a>` : ''}</div>
+      ${APP.supportWhatsApp ? `<a class="btn wa sm" style="display:inline-flex;color:#fff;margin-top:10px" target="_blank" rel="noopener" href="${waLink(APP.supportWhatsApp, 'Hello Hooyo Honey')}">${ic('whatsapp', 'sm')}Chat on WhatsApp</a>` : ''}</div>
   </div><p class="small" style="color:#64748b;margin-top:26px;border-top:1px solid #1e293b;padding-top:18px">© ${new Date().getFullYear()} JOOFANE HONEY. All rights reserved. · 100% pure honey · Secure payments · Worldwide shipping.</p></div></footer>
-  ${APP.supportWhatsApp ? `<a class="wa-fab" target="_blank" rel="noopener" href="${waLink(APP.supportWhatsApp, 'Hello Joofane')}" aria-label="WhatsApp">${ic('whatsapp')}</a>` : ''}
+  ${APP.supportWhatsApp ? `<a class="wa-fab" target="_blank" rel="noopener" href="${waLink(APP.supportWhatsApp, 'Hello Hooyo Honey')}" aria-label="WhatsApp">${ic('whatsapp')}</a>` : ''}
   <nav class="bnav">
     <a href="#/" data-nav="home">${ic('home')}Home</a><a href="#/browse" data-nav="browse">${ic('grid')}Explore</a>
     <a href="#/cart" data-nav="cart" class="mid"><span class="mb">${ic('bag')}<span class="badge" id="bcart" hidden>0</span></span>Cart</a>
@@ -94,7 +94,7 @@ function openDrawer() {
     <div class="themesw" role="group" aria-label="Screen mode">${[['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['night', 'sparkle', 'Night']].map(([v, i, t]) => `<button data-dth="${v}" class="${cur === v ? 'on' : ''}">${ic(i, 'sm')}${t}</button>`).join('')}</div>
     <nav>${CATEGORIES.map(c => L('#/browse?cat=' + c.id, c.icon, c.name)).join('')}
     ${L('#/orders', 'receipt', 'My orders & tracking')}${L('#/saved', 'heart', 'Saved items')}${L('#/recent', 'history', 'Recently viewed')}${L('#/shipping', 'globe', 'Worldwide shipping')}
-    ${L('#/calendar', 'calendar', 'Calendar & reminders')}${L('#/clock', 'clock', 'World clock')}${L('#/settings', 'settings', 'Settings')}${L('#/page/about', 'leaf', 'About us')}${L('#/page/faq', 'bot', 'Help & FAQ')}
+    ${L('#/feedback', 'send', 'Send feedback')}${L('#/calendar', 'calendar', 'Calendar & reminders')}${L('#/clock', 'clock', 'World clock')}${L('#/settings', 'settings', 'Settings')}${L('#/page/about', 'leaf', 'About us')}${L('#/page/faq', 'bot', 'Help & FAQ')}
     ${isAdmin() ? L('#/admin', 'shield', 'Admin manager') : ''}</nav>
     <button class="btn ghost" data-lang style="width:100%">${ic('globe', 'sm')}Language & country</button></aside>`;
   document.body.appendChild(d); requestAnimationFrame(() => d.classList.add('open')); try { tickClocks(); } catch (e) {}
@@ -122,6 +122,12 @@ const routes = [];
 const route = (re, fn) => routes.push([re, fn]);
 let renderId = 0, freshT;
 // soft = quiet refresh (new data arrived): no grey boxes, keep the scroll position
+// One queue for "run after the page is on screen" callbacks (all modules use it)
+let AQ = [], rendering = 0;
+window.__after = (fn) => { if (rendering) AQ.push(fn); else setTimeout(fn, 0); };
+const runAfter = () => { const q = AQ; AQ = []; setTimeout(() => q.forEach(f => { try { f(); } catch (e) { console.error(e); } }), 0); };
+let lastPath = '', lastHtml = '';
+// soft = quiet refresh (new data arrived): keep scroll, and do nothing if the page looks the same
 export async function render(soft = false) {
   if (soft && soft.type) soft = false; // called by hashchange event
   const id = ++renderId;
@@ -133,20 +139,32 @@ export async function render(soft = false) {
   for (const [re, fn] of routes) {
     const m = path.match(re);
     if (m) {
-      const y = window.scrollY;
-      // grey placeholders only if the page takes a moment (no flash on fast pages)
-      const sk = soft ? 0 : setTimeout(() => { if (id === renderId) view().innerHTML = `<div class="skel" style="height:220px"></div><div class="grid mt">${'<div class="skel" style="height:240px"></div>'.repeat(4)}</div>`; }, 150);
-      try { const html = await fn(m, q, id); clearTimeout(sk); if (id !== renderId) return; if (typeof html === "string") view().innerHTML = html; }
-      catch (e) { clearTimeout(sk); console.error(e); if (id === renderId && !soft) view().innerHTML = errorBox(e); }
-      window.scrollTo(0, soft ? y : 0); return;
+      const y = window.scrollY, v = view(), empty = !v.children.length || v.querySelector('.boot');
+      // keep the current page on screen while the next one loads (no grey flash); thin progress bar instead
+      const bar = soft ? 0 : setTimeout(() => { if (id === renderId) document.body.classList.add('loading'); }, 120);
+      if (empty && !soft) v.innerHTML = '<div class="boot card pad" style="text-align:center;margin:40px auto;max-width:420px"><div class="spin"></div></div>';
+      AQ = [];
+      try {
+        rendering++; let html; try { html = await fn(m, q, id); } finally { rendering = Math.max(0, rendering - 1); } clearTimeout(bar);
+        if (id !== renderId) return;
+        document.body.classList.remove('loading');
+        if (typeof html === 'string') {
+          if (soft && path === lastPath && html === lastHtml) { AQ = []; return; } // nothing changed: leave the page alone
+          v.innerHTML = html; lastPath = path; lastHtml = html;
+        }
+        runAfter();
+      } catch (e) { clearTimeout(bar); document.body.classList.remove('loading'); console.error(e); if (id === renderId && !soft) { v.innerHTML = errorBox(e); lastHtml = ''; } }
+      if (!soft) window.scrollTo(0, 0); else if (window.scrollY !== y) window.scrollTo(0, y);
+      return;
     }
   }
-  view().innerHTML = `<div class="empty">${ic('search')}<h2>Page not found</h2><p><a class="btn mt" href="#/">Go home</a></p></div>`;
+  v_notfound();
 }
+function v_notfound() { view().innerHTML = `<div class="empty">${ic('search')}<h2>Page not found</h2><p><a class="btn mt" href="#/">Go home</a></p></div>`; }
 export const errorBox = (e) => `<div class="card pad center"><div class="empty" style="padding:20px">${ic('refresh')}<h3>Something went wrong</h3><p class="muted">${esc(e.message || e)}</p>
   <p class="muted small">If your internet is weak, wait a moment and try again.</p><button class="btn" data-act="reload">${ic('refresh', 'sm')}Try again</button></div></div>`;
 const needLogin = () => { toast('Please sign in first'); go('#/login?next=' + encodeURIComponent(location.hash)); return '<div></div>'; };
-const after = (fn) => setTimeout(fn, 0);
+const after = (fn) => (window.__after ? window.__after(fn) : setTimeout(fn, 0));
 
 // ---------------- live mini calendar ----------------
 function paintMiniCal() {
@@ -179,7 +197,7 @@ route(/^\/$/, async () => {
   const BADGE = { honey: 'Pure Sidr • Lab tested', gifts: 'Perfect for Eid • Ships worldwide', comb: 'Straight from the hive', wholesale: 'Hotels • Shops • Restaurants' };
   const TRUST = { honey: [['leaf', '100% pure & raw'], ['globe', 'Shipped worldwide'], ['wallet', 'Sahal & EVC accepted']] };
   const slideHTML = (l) => { const tr = TRUST[l.category] || [['truck', 'Fast delivery'], ['globe', 'Shipped worldwide'], ['wallet', 'EVC, ZAAD, Sahal & cards']];
-    return `<div class="slide-in"><span class="badge2">${ic('sparkle', 'sm')}${esc(BADGE[l.category] || 'Joofane quality')}</span>
+    return `<div class="slide-in"><span class="badge2">${ic('sparkle', 'sm')}${esc(BADGE[l.category] || 'Hooyo quality')}</span>
       <h1>${esc(l.title)}</h1><p>${esc((l.description || '').slice(0, 170))}</p>
       <div class="cta"><a class="btn main" href="#/p/${esc(l.id)}">${ic('cart', 'sm')}Shop now — ${money(effPrice(l), l.currency)}</a><a class="btn ghost" href="#/browse?cat=${esc(l.category)}">View all ${esc(cat(l.category).name.toLowerCase())}</a></div>
       <div class="trustrow">${tr.map(([i, t]) => `<span>${ic(i)}${esc(t)}</span>`).join('')}</div></div>`; };
@@ -266,7 +284,7 @@ route(/^\/$/, async () => {
     <div class="steps"><span><i>1</i>Choose products</span><span><i>2</i>Quantity & schedule</span><span><i>3</i>Get a quote</span><span><i>4</i>Truck delivery</span></div>
     <button class="btn" data-req="" style="height:52px;padding:0 28px;border-radius:14px;font-size:16px">${ic('send', 'sm')}Request wholesale price</button></section>
   <section class="story mt2">${storyImg ? `<img src="${esc(safeUrl(storyImg.images[0]))}" alt="Honeycomb">` : ''}<div><span class="tag" style="background:var(--brand-soft);color:var(--brand)">${ic('leaf', 'sm')} From the hive to your home</span>
-    <h2 style="font-size:32px;margin-top:12px">Why families trust Joofane honey</h2>
+    <h2 style="font-size:32px;margin-top:12px">Why families trust Hooyo honey</h2>
     <ul>${[['Raw and pure', 'Never heated, never mixed with sugar — just honey as the bees made it.'], ['From Somali mountains', 'Sidr and Qasil honey from the hills of Sanaag and Woqooyi Galbeed.'], ['Lab tested', 'Every harvest is checked for purity before it is jarred.'], ['Delivered fresh', 'Sealed jars delivered in Mogadishu within hours and shipped worldwide.']].map(([t, p]) => `<li>${ic('check')}<div><b>${esc(t)}</b><div class="muted small">${esc(p)}</div></div></li>`).join('')}</ul></div></section>
   ${deals.length ? `<div class="sec-h"><h2>Deals</h2><a href="#/browse?sort=deal">See all</a></div><div class="hscroll">${deals.map(productCard).join('')}</div>` : ''}
   <div class="sec-h"><h2>${ic('globe')} We ship worldwide</h2><a href="#/shipping">Shipping info</a></div>
@@ -299,7 +317,8 @@ const empty = (t) => `<div class="empty" style="grid-column:1/-1">${ic('box')}<d
 // ---------------- BROWSE ----------------
 route(/^\/browse$/, async (m, q) => {
   const all = await allListings();
-  let L = all.filter(l => !S.country || l.country === S.country);
+  // every product is shown in every country (the store ships worldwide); your own country first
+  let L = [...all]; if (S.country) L.sort((a, b) => (b.country === S.country) - (a.country === S.country));
   if (q.cat) L = L.filter(l => l.category === q.cat);
   if (q.kind) L = L.filter(l => l.kind === q.kind);
   if (q.q) { const w = q.q.toLowerCase().split(/\s+/).filter(Boolean); L = L.filter(l => w.every(x => `${l.title} ${l.description} ${l.shopName} ${l.brand || ''} ${cat(l.category).name} ${l.region || ''} ${countryName(l.country)}`.toLowerCase().includes(x))); }
@@ -373,7 +392,7 @@ route(/^\/p\/(.+)$/, async ([, id]) => {
     </div></div>
   <section class="card pad mt2" id="reviews"><div class="row between wrapf"><h2>Reviews</h2>${RV.length ? `<div class="row">${stars(avg, 18)}<b style="font-size:20px">${avg.toFixed(1)}</b><span class="muted">${RV.length} reviews</span></div>` : ''}</div>
     ${RV.length ? `<div class="mt" style="display:grid;gap:6px;max-width:420px">${[5, 4, 3, 2, 1].map(n => { const c = RV.filter(r => r.rating === n).length; return `<div class="row small" style="gap:8px"><span style="width:14px">${n}</span>${ic('star', 'sm')}<div style="flex:1;height:8px;border-radius:8px;background:var(--chip)"><div style="height:100%;width:${c / RV.length * 100}%;background:#f59e0b;border-radius:8px"></div></div><span class="muted" style="width:20px">${c}</span></div>`; }).join('')}</div>` : ''}
-    ${RV.map(r => `<div class="li" style="align-items:flex-start"><span class="gi" style="width:38px;height:38px;border-radius:50%;font-weight:800">${esc((r.name || '?')[0])}</span><div class="grow"><div class="row between"><b class="small">${esc(r.name)}</b><span class="small muted">${ago(r.at)}</span></div>${stars(r.rating, 13)}<p class="small" style="margin:4px 0 0">${esc(r.text)}</p></div></div>`).join('') || '<p class="muted">No reviews yet — be the first.</p>'}
+    ${RV.map(r => `<div class="li" style="align-items:flex-start"><span class="gi" style="width:38px;height:38px;border-radius:50%;font-weight:800">${esc((r.name || '?')[0])}</span><div class="grow"><div class="row between"><b class="small">${esc(r.name)}${r.verified ? ' <span class="tag ok" style="font-size:10px;padding:1px 6px">✓ Verified buyer</span>' : ''}</b><span class="small muted">${ago(r.at)}</span></div>${stars(r.rating, 13)}<p class="small" style="margin:4px 0 0">${esc(r.text)}</p></div></div>`).join('') || '<p class="muted">No reviews yet — be the first.</p>'}
     ${S.user ? `<form id="rvf" class="mt"><h3>Write a review</h3><div class="rate" id="rate">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-r="${n}" aria-label="${n} stars">${ic('star')}</button>`).join('')}</div><textarea class="in mt" name="text" maxlength="1000" required placeholder="How was the taste, freshness and delivery?"></textarea><button class="btn mt">${ic('send', 'sm')}Post review</button></form>` : `<p class="small"><a style="color:var(--brand);font-weight:600" href="#/login?next=${encodeURIComponent('#/p/' + id)}">Sign in</a> to write a review.</p>`}</section>
   ${more.length ? `<div class="sec-h"><h2>More from ${esc(l.shopName)}</h2></div><div class="hscroll">${more.map(productCard).join('')}</div>` : ''}`;
 });
@@ -443,6 +462,9 @@ route(/^\/checkout\/(.+)$/, async ([, shopId]) => {
     const f = $('#co'); const regionBox = () => { const r = regionsOf(f.country.value); $('#rg').innerHTML = r.length ? `<select class="in" name="region" required><option value="">Choose region…</option>${r.map(x => `<option ${x === (prof.region || '') ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>` : `<input class="in" name="region" placeholder="State / province / region" value="${esc(prof.region || '')}">`; };
     f.country.onchange = () => { regionBox(); upd(); }; regionBox();
     const upd = () => {
+      // orders from any country: abroad, delivery goes by international courier
+      const abroad = shop.country && f.country.value && f.country.value !== shop.country, cour = f.querySelector('input[name=dmethod][value=courier]');
+      if (cour) { $$('input[name=dmethod]', f).forEach(r => { const off = abroad && r.value !== 'courier'; r.disabled = off; r.closest('.opt')?.classList.toggle('off', off); }); if (abroad && !cour.checked) cour.checked = true; if (!abroad && f.dmethod?.value === 'courier' && cour.dataset.auto) { const first = f.querySelector('input[name=dmethod]:not([value=courier])'); if (first) first.checked = true; } cour.dataset.auto = abroad ? '1' : ''; }
       const dm = f.dmethod?.value, fee = feeFor(dm); $('#dfee').textContent = fee || !dm ? money(fee, shop.currency) : 'Free';
       const fo = $('#freeo'); if (fo) fo.innerHTML = !freeOver || dm === 'courier' ? '' : sub - disc >= freeOver ? `<span style="color:var(--ok)">${ic('check', 'sm')} You get free delivery</span>` : `Add ${money(freeOver - (sub - disc), shop.currency)} more for free delivery`; $('#tot').textContent = money(sub - disc + fee, shop.currency);
       $('#discrow').hidden = !disc; $('#disc').textContent = '−' + money(disc, shop.currency);
@@ -513,7 +535,7 @@ route(/^\/orders$/, async (m, q = {}) => {
   if (!S.user) return needLogin();
   const GR = { confirm: ['To confirm', ['pending']], processing: ['Processing', ['confirmed', 'packed']], shipping: ['On the way', ['out_for_delivery']], delivered: ['Delivered', ['delivered']], cancelled: ['Cancelled', ['cancelled']] };
   const ALL = await api.myOrders(); const O = q.s && GR[q.s] ? ALL.filter(o => GR[q.s][1].includes(o.status)) : ALL;
-  return `<h1>My orders</h1><div class="chips mt" style="flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none"><a class="chip ${!q.s ? 'on' : ''}" href="#/orders">All (${ALL.length})</a>${Object.entries(GR).map(([k, [t, st]]) => `<a class="chip ${q.s === k ? 'on' : ''}" href="#/orders?s=${k}">${t} (${ALL.filter(o => st.includes(o.status)).length})</a>`).join('')}</div><div class="card mt">${O.length ? O.map(o => `<a class="li pad" style="padding:14px 18px" href="#/order/${esc(o.id)}"><div class="thumb" style="display:grid;place-items:center">${ic(STATUS[o.status]?.[2] || 'box')}</div><div class="grow"><b>${esc(o.shopName)}</b><div class="small muted">${o.items.length} item(s) · ${fmtDate(o.createdAt)}</div></div><div style="text-align:right">${statusTag(o.status)}<div><b>${money(o.total, o.currency)}</b></div></div></a>`).join('') : empty('No orders yet.')}</div>`;
+  return `<h1>My orders</h1><div class="chips mt" style="flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none"><a class="chip ${!q.s ? 'on' : ''}" href="#/orders">All (${ALL.length})</a>${Object.entries(GR).map(([k, [t, st]]) => `<a class="chip ${q.s === k ? 'on' : ''}" href="#/orders?s=${k}">${t} (${ALL.filter(o => st.includes(o.status)).length})</a>`).join('')}</div><div class="card mt">${O.length ? O.map(o => `<a class="li pad" style="padding:14px 18px" href="#/order/${esc(o.id)}"><div class="thumb" style="display:grid;place-items:center">${ic(STATUS[o.status]?.[2] || 'box')}</div><div class="grow"><b>${esc(shopLabel(o))}</b><div class="small muted">${o.items.length} item(s) · ${fmtDate(o.createdAt)}</div></div><div style="text-align:right">${statusTag(o.status)}<div><b>${money(o.total, o.currency)}</b></div></div></a>`).join('') : empty('No orders yet.')}</div>`;
 });
 // ---------------- PRINTABLE RECEIPT ----------------
 route(/^\/receipt\/(.+)$/, async ([, id]) => {
@@ -545,12 +567,24 @@ route(/^\/order\/(.+)$/, async ([, id], q) => {
   const shop = await api.shop(o.shopId).catch(() => null);
   const steps = ['pending', 'confirmed', 'packed', 'out_for_delivery', 'delivered'];
   const idx = o.status === 'cancelled' ? -1 : steps.indexOf(o.status);
+  const myRv = o.status !== 'cancelled' ? await api.myReviews().catch(() => []) : [];
+  const rated = Object.fromEntries(myRv.map(r => [r.listingId, r.rating]));
+  after(() => {
+    $$('.rateit').forEach(box => { let val = 0; const id_ = box.dataset.item;
+      $$('[data-rs]', box).forEach(b => b.onclick = () => { val = +b.dataset.rs; $$('[data-rs]', box).forEach(x => x.classList.toggle('on', +x.dataset.rs <= val)); box.querySelector('.rmore').hidden = false; });
+      const sb = box.querySelector('[data-rsend]'); if (sb) sb.onclick = async () => { if (!val) return toast('Tap the stars first', 'bad'); sb.disabled = true;
+        try { await api.addReview({ listingId: id_, rating: val, text: (box.querySelector('input')?.value || '').trim().slice(0, 1000), orderId: o.id, verified: true }); toast('Thank you for rating!', 'ok'); render(true); } catch (e) { sb.disabled = false; toast(e.message, 'bad'); } };
+    });
+  });
   const d = o.delivery || {}; const v = VEHICLES[d.method] || VEHICLES.motorbike;
   if (q.thanks) after(() => { thanksCard(o); history.replaceState(null, '', '#/order/' + id); });
   after(() => { const c = $('#cancel'); if (c) c.onclick = async () => { if (await confirmBox('Cancel this order?')) { await api.updateOrder(id, { status: 'cancelled' }, 'Cancelled by buyer'); toast('Order cancelled'); render(); } }; });
   return `<a class="muted small" href="#/orders">${ic('left', 'sm')} My orders</a>
   <div class="row between wrapf mt"><h1>Order #${esc(id.slice(-6).toUpperCase())}</h1><div class="row">${statusTag(o.status)}${payTag(o.paymentStatus)}</div></div>
   <a class="btn ghost mt" href="#/receipt/${esc(id)}">${ic('receipt', 'sm')} Print receipt / Save PDF</a>
+  ${o.status !== 'cancelled' ? `<div class="card pad mt"><div class="row between wrapf"><h3 style="margin:0">${ic('star', 'sm')} Rate your items</h3><a class="small" style="color:var(--brand);font-weight:600" href="#/feedback?order=${esc(id)}">${ic('send', 'sm')} Send feedback</a></div>
+    <p class="small muted" style="margin:4px 0 6px">${o.status === 'delivered' ? 'Your order was delivered. How was it?' : 'Rate what you bought. Your stars help other customers.'}</p>
+    ${(o.items || []).map(i => `<div class="rateit" data-item="${esc(i.id)}"><b class="small">${esc(i.title)}</b>${rated[i.id] ? `<span class="rdone">${'★'.repeat(rated[i.id])}<i>${'★'.repeat(5 - rated[i.id])}</i> You rated this</span>` : `<div class="fstars sm">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-rs="${n}" aria-label="${n} stars">★</button>`).join('')}</div><div class="rmore row" hidden><input class="in" maxlength="300" placeholder="A few words (optional)"><button class="btn sm" data-rsend>${ic('check', 'sm')}Send</button></div>`}</div>`).join('')}</div>` : ''}
   <div class="card pad mt">${o.status === 'cancelled' ? `<p class="center" style="color:var(--bad)">${ic('x')} This order was cancelled.</p>` : `<div class="track"><div class="bar" style="width:${Math.max(0, idx) / 4 * 88}%"></div>${steps.map((s, i) => { const h = (o.history || []).filter(x => x.status === s).pop(); return `<div class="st ${i <= idx ? 'done' : ''} ${i === idx ? 'cur' : ''}"><span class="dot">${ic(STATUS[s][2], 'sm')}</span><span>${esc(STATUS[s][0])}</span>${h && i <= idx ? `<small class="muted" style="font-weight:500">${new Date(h.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>` : ''}</div>`; }).join('')}</div>`}</div>
   <div class="grid2 mt" style="align-items:start"><div>
     <div class="card pad"><h3>Delivery</h3><div class="vehicle mt"><div class="vi">${ic(v.icon, 'lg')}</div><div class="grow"><b>${esc(v.name)}</b>
@@ -560,7 +594,7 @@ route(/^\/order\/(.+)$/, async ([, id], q) => {
       ${o.address?.lat ? mapEmbed(+o.address.lat, +o.address.lng) : ''}${o.address?.mapLink ? `<a class="small" style="color:var(--brand);font-weight:600" target="_blank" rel="noopener" href="${esc(o.address.mapLink)}">${ic('map', 'sm')} Open in Maps</a>` : ''}</div>
     <div class="card pad mt"><h3>History</h3>${(o.history || []).slice().reverse().map(h => `<div class="li"><span class="tag ${STATUS[h.status]?.[1] || ''}">${esc(STATUS[h.status]?.[0] || h.status)}</span><span class="grow small">${esc(h.note || '')}</span><span class="small muted">${fmtDate(h.at)}</span></div>`).join('')}</div>
   </div><div>
-    <div class="card pad"><div class="row between"><h3>${esc(o.shopName)}</h3>${shop?.phone ? `<a class="btn wa sm" target="_blank" rel="noopener" href="${waLink(shop.whatsapp || shop.phone, 'About my order #' + id.slice(-6).toUpperCase())}">${ic('whatsapp', 'sm')}Chat</a>` : ''}</div>
+    <div class="card pad"><div class="row between"><h3>${esc(shopLabel(o))}</h3>${shop?.phone ? `<a class="btn wa sm" target="_blank" rel="noopener" href="${waLink(shop.whatsapp || shop.phone, 'About my order #' + id.slice(-6).toUpperCase())}">${ic('whatsapp', 'sm')}Chat</a>` : ''}</div>
       ${o.items.map(i => `<div class="row between small" style="margin:10px 0"><span>${esc(i.title)} × ${i.qty}${i.bookingAt ? `<br><span class="tag violet">${ic('calendar', 'sm')} ${fmtDate(i.bookingAt)}</span>` : ''}</span><b>${money(i.price * i.qty, o.currency)}</b></div>`).join('')}
       <div class="row between small"><span>Delivery</span><b>${money(o.deliveryFee, o.currency)}</b></div>${o.discount ? `<div class="row between small" style="color:var(--ok)"><span>Discount ${esc(o.coupon?.code || '')}</span><b>−${money(o.discount, o.currency)}</b></div>` : ''}
       <div class="row between" style="font-size:20px;border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><span>Total</span><b>${money(o.total, o.currency)}</b></div>
@@ -615,6 +649,7 @@ route(/^\/saved$/, async () => {
 
 // ---------------- AUTH & ACCOUNT ----------------
 // ---------------- WELCOME & THANK-YOU CARDS ----------------
+const shopLabel = (o) => (o.shopId === APP.storeId || /joofane/i.test(o.shopName || '')) ? storeName() : (o.shopName || '');
 const storeName = () => { const n = (S.settings.brandName || APP.name || '').trim(), sub = (S.settings.brandSub || '').trim(); const t = (x) => x.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()); return t(sub && !n.toLowerCase().includes(sub.toLowerCase()) ? `${n} ${sub}` : n); };
 // {name} {fullname} {store} — the store name always follows Branding (old default text is updated too)
 const fill = (s, v) => String(s || '').replace(/Joofane Honey/g, '{store}').replace(/\{(\w+)\}/g, (_, k) => k === 'store' ? storeName() : (v[k] ?? ''));
@@ -740,6 +775,7 @@ route(/^\/account$/, async () => {
   <div class="kpis mt"><a class="kpi" href="#/orders"><div class="k">${ic('receipt', 'sm')}My orders</div><div class="v">${ic('right')}</div></a>
     ${shops.length || isAdmin() ? `<a class="kpi" href="#/dashboard" style="border-color:var(--brand)"><div class="k">${ic('store', 'sm')}Store dashboard</div><div class="v">${ic('right')}</div></a>` : ''}
     <a class="kpi" href="#/calendar"><div class="k">${ic('calendar', 'sm')}Calendar</div><div class="v">${ic('right')}</div></a>
+    <a class="kpi" href="#/feedback" style="border-color:var(--or)"><div class="k">${ic('send', 'sm')}Send feedback</div><div class="v">${ic('right')}</div></a>
     <a class="kpi" href="#/requests"><div class="k">${ic('truck', 'sm')}Wholesale requests</div><div class="v">${ic('right')}</div></a>
     <a class="kpi" href="#/saved"><div class="k">${ic('heart', 'sm')}Saved items</div><div class="v">${saved.ids().length}</div></a>
     <a class="kpi" href="#/recent"><div class="k">${ic('history', 'sm')}Recently viewed</div><div class="v">${recent.ids().length}</div></a>
@@ -752,6 +788,59 @@ route(/^\/account$/, async () => {
     <label class="f">Map link (optional)</label><div class="row" style="gap:8px"><input class="in" name="mapLink" inputmode="url" value="${esc(u.mapLink || '')}" placeholder="Paste a Google Maps link"><button type="button" class="btn ghost" id="pgeo" aria-label="Use my current location">${ic('pin', 'sm')}</button></div>
     ${u.lat ? `<div class="mt">${mapEmbed(+u.lat, +u.lng)}</div>` : ''}${u.mapLink ? `<a class="small" style="color:var(--brand);font-weight:600" target="_blank" rel="noopener" href="${esc(u.mapLink)}">${ic('map', 'sm')} Open in Maps</a>` : ''}
     <div class="row mt"><button class="btn">Save</button><span class="grow"></span><button type="button" class="btn ghost" id="out">${ic('logout', 'sm')}Sign out</button></div></form>`;
+});
+
+// ---------------- FEEDBACK (choices, stars, message, hand-written note) ----------------
+export const FB_TYPES = [['praise', '😊', 'Praise'], ['idea', '💡', 'Suggestion'], ['order', '📦', 'Order & delivery'], ['product', '🍯', 'Product quality'], ['app', '📱', 'App problem'], ['complaint', '⚠️', 'Complaint']];
+const FB_STATUS = { new: ['New', 'warn'], read: ['Seen', 'blue'], resolved: ['Resolved', 'ok'] };
+export function fbItem(x, admin = false) {
+  const T = FB_TYPES.find(t => t[0] === x.type) || ['', '💬', 'Feedback'];
+  return `<div class="card pad mt fbi" data-fb="${esc(x.id)}"><div class="row between wrapf"><b>${T[1]} ${esc(T[2])}</b><span class="row" style="gap:6px">${x.rating ? `<span class="fbst">${'★'.repeat(x.rating)}<i>${'★'.repeat(5 - x.rating)}</i></span>` : ''}<span class="tag ${FB_STATUS[x.status || 'new'][1]}">${FB_STATUS[x.status || 'new'][0]}</span></span></div>
+    <div class="small muted">${admin ? `${esc(x.name || '')} · ${esc(x.email || '')} · ` : ''}${fmtDate(x.createdAt)}${x.orderId ? ` · <a style="color:var(--brand)" href="#/${admin ? 'receipt' : 'order'}/${esc(x.orderId)}">Order #${esc(x.orderId.slice(-6).toUpperCase())}</a>` : ''}</div>
+    ${x.text ? `<p style="margin:8px 0 0;white-space:pre-wrap">${esc(x.text)}</p>` : ''}
+    ${safeUrl(x.drawing) ? `<img class="fbdraw" src="${esc(safeUrl(x.drawing))}" alt="Hand-written note">` : ''}
+    ${x.reply ? `<div class="fbreply">${ic('send', 'sm')}<div><b class="small">Reply from the store</b><p style="margin:2px 0 0">${esc(x.reply)}</p></div></div>` : ''}
+    ${admin ? `<div class="row wrapf mt" style="gap:6px"><button class="btn ghost sm" data-fbs="read">${ic('eye', 'sm')}Seen</button><button class="btn ghost sm" data-fbs="resolved">${ic('check', 'sm')}Resolved</button><button class="btn sm" data-fbr>${ic('send', 'sm')}Reply</button><button class="btn ghost sm" data-fbd>${ic('trash', 'sm')}Delete</button></div>` : ''}</div>`;
+}
+route(/^\/feedback$/, async (m, q = {}) => {
+  if (!S.user) return needLogin();
+  const [mine, orders] = await Promise.all([api.myFeedback().catch(() => []), api.myOrders().catch(() => [])]);
+  after(() => {
+    const f = $('#fbf'); let rating = 0;
+    $$('[data-fs]', f).forEach(b => b.onclick = () => { rating = +b.dataset.fs; $$('[data-fs]', f).forEach(x => x.classList.toggle('on', +x.dataset.fs <= rating)); });
+    const cv = $('#pad'), ctx = cv.getContext('2d'); let down = false, dirty = false, last = null, pen = '#1c1917';
+    const fit = () => { const r = cv.getBoundingClientRect(); cv.width = Math.round(r.width * 2); cv.height = Math.round(r.height * 2); ctx.fillStyle = '#fffdf7'; ctx.fillRect(0, 0, cv.width, cv.height); dirty = false; };
+    fit();
+    const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * 2, (e.clientY - r.top) * 2]; };
+    cv.onpointerdown = (e) => { down = true; last = pos(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); };
+    cv.onpointermove = (e) => { if (!down) return; const p = pos(e); ctx.strokeStyle = pen; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); last = p; dirty = true; };
+    cv.onpointerup = cv.onpointercancel = () => { down = false; };
+    $('#padclr').onclick = fit;
+    $$('[data-pc]').forEach(b => b.onclick = () => { pen = b.dataset.pc; $$('[data-pc]').forEach(x => x.classList.toggle('on', x === b)); });
+    f.onsubmit = async (e) => {
+      e.preventDefault(); const d = formData(f);
+      if (!d.type) return toast('Choose what your feedback is about', 'bad');
+      if (!(d.text || '').trim() && !dirty) return toast('Write a message or write by hand', 'bad');
+      let drawing = '';
+      if (dirty) { const c2 = document.createElement('canvas'), sc = Math.min(1, 700 / cv.width); c2.width = Math.round(cv.width * sc); c2.height = Math.round(cv.height * sc); c2.getContext('2d').drawImage(cv, 0, 0, c2.width, c2.height); drawing = c2.toDataURL('image/jpeg', .72); }
+      const b = f.querySelector('button[type=submit]'); b.disabled = true;
+      try { await api.sendFeedback({ type: d.type, rating, text: (d.text || '').trim().slice(0, 2000), orderId: d.orderId || '', ...(drawing ? { drawing } : {}) }); toast('Thank you! We received your feedback', 'ok'); render(); }
+      catch (err) { b.disabled = false; console.error(err); toast(err.code === 'permission-denied' ? 'Feedback is not switched on yet: the store needs to update its database rules.' : err.message, 'bad'); }
+    };
+  });
+  return `<h1>Feedback</h1><p class="muted">Tell us what you think. We read every message and reply here.</p>
+  <form id="fbf" class="card pad mt" style="max-width:720px">
+    <h3 style="margin-top:0">What is it about?</h3>
+    <div class="fbtypes">${FB_TYPES.map(([k, e, t]) => `<label class="fbt"><input type="radio" name="type" value="${k}" ${q.type === k ? 'checked' : ''}><span><b>${e}</b>${t}</span></label>`).join('')}</div>
+    <h3 class="mt2">How was your experience?</h3>
+    <div class="fstars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-fs="${n}" aria-label="${n} stars">★</button>`).join('')}</div>
+    ${orders.length ? `<label class="f mt2">About an order (optional)</label><select class="in" name="orderId"><option value="">—</option>${orders.slice(0, 20).map(o => `<option value="${esc(o.id)}" ${q.order === o.id ? 'selected' : ''}>#${esc(o.id.slice(-6).toUpperCase())} · ${fmtDate(o.createdAt)} · ${money(o.total, o.currency)}</option>`).join('')}</select>` : ''}
+    <label class="f mt2">Your message</label><textarea class="in" name="text" rows="4" maxlength="2000" placeholder="Write your feedback…"></textarea>
+    <div class="row between wrapf mt2"><h3 style="margin:0">${ic('edit', 'sm')} Or write by hand</h3><div class="row" style="gap:6px">${['#1c1917', '#e8540c', '#2563eb'].map((c, i) => `<button type="button" class="pcol ${i ? '' : 'on'}" data-pc="${c}" style="background:${c}" aria-label="Pen colour"></button>`).join('')}<button type="button" class="btn ghost sm" id="padclr">${ic('trash', 'sm')}Clear</button></div></div>
+    <canvas id="pad" class="fbpad" aria-label="Write with your finger"></canvas>
+    <p class="small muted" style="margin:6px 0 0">Write or draw with your finger or a pen.</p>
+    <button class="btn block mt" type="submit">${ic('send', 'sm')} Send feedback</button></form>
+  ${mine.length ? `<h3 class="mt2">My feedback</h3>${mine.map(x => fbItem(x)).join('')}` : ''}`;
 });
 
 // ---------------- PAGES (About, FAQ, Terms, Privacy) ----------------
@@ -773,7 +862,7 @@ route(/^\/settings$/, async () => {
     for (const k of ['glass', 'motion', 'alerts']) $('#s_' + k).onchange = (e) => { prefs.set({ [k]: e.target.checked }); toast('Saved', 'ok'); };
     $('#s_lang').onclick = langModal;
     const blocked = () => toast('Blocked — allow it in your phone or browser settings for this site', 'bad');
-    $('#p_notif').onclick = async () => { if (!('Notification' in window)) return toast('This browser has no notifications', 'bad'); const r = await Notification.requestPermission(); if (r === 'granted') { toast('Notifications on', 'ok'); try { new Notification(S.settings.brandName || 'Joofane', { body: 'Notifications are working ✓', icon: 'icons/icon-192.png' }); } catch (e) {} } else blocked(); render(); };
+    $('#p_notif').onclick = async () => { if (!('Notification' in window)) return toast('This browser has no notifications', 'bad'); const r = await Notification.requestPermission(); if (r === 'granted') { toast('Notifications on', 'ok'); try { new Notification(S.settings.brandName || 'Hooyo Honey', { body: 'Notifications are working ✓', icon: 'icons/icon-192.png' }); } catch (e) {} } else blocked(); render(); };
     $('#p_loc').onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(() => { toast('Location allowed', 'ok'); render(); }, (e) => { e.code === 1 ? blocked() : toast('Could not read location', 'bad'); render(); }, { timeout: 10000 }) : toast('No location on this device', 'bad');
     $('#p_cam').onclick = async () => { try { const s = await navigator.mediaDevices.getUserMedia({ video: true }); s.getTracks().forEach(t => t.stop()); toast('Camera allowed', 'ok'); } catch (e) { e.name === 'NotAllowedError' ? blocked() : toast('No camera available here', 'bad'); } render(); };
     $('#p_photo').onchange = (e) => { if (e.target.files.length) toast('Photos can be chosen ✓', 'ok'); };

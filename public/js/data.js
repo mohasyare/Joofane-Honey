@@ -123,6 +123,13 @@ class DemoBackend {
   // reviews
   async reviews(listingId) { return this._list('reviews').filter(r => !listingId || r.listingId === listingId).sort((a, b) => b.at - a.at); }
   async addReview(r) { if (!this.user) throw new Error('Please sign in first.'); return this._put('reviews', { ...r, id: 'rv_' + uid8(), uid: this.user.uid, name: this.user.name, at: now() }); }
+  async myReviews() { if (!this.user) return []; return this._list('reviews').filter(r => r.uid === this.user.uid); }
+  // customer feedback
+  async sendFeedback(f) { if (!this.user) throw new Error('Please sign in first.'); this.db.feedback = this.db.feedback || {}; return this._put('feedback', { ...f, id: 'fb_' + uid8(), userId: this.user.uid, name: this.user.name, email: this.user.email || '', status: 'new', createdAt: now() }); }
+  async myFeedback() { if (!this.user) return []; this.db.feedback = this.db.feedback || {}; return this._list('feedback').filter(x => x.userId === this.user.uid).sort((a, b) => b.createdAt - a.createdAt); }
+  async allFeedback() { this._admin(); this.db.feedback = this.db.feedback || {}; return this._list('feedback').sort((a, b) => b.createdAt - a.createdAt); }
+  async updateFeedback(id, p) { this._admin(); const x = this.db.feedback?.[id]; if (!x) throw new Error('Not found'); return this._put('feedback', { ...x, ...p, updatedAt: now() }); }
+  async deleteFeedback(id) { this._admin(); delete this.db.feedback[id]; this.save(); emit(); }
   async deleteReview(id) { this._admin(); delete this.db.reviews[id]; this.save(); emit(); }
   // coupons (code = document id, uppercase)
   async coupons() { return this._list('coupons').sort((a, b) => b.createdAt - a.createdAt); }
@@ -182,7 +189,8 @@ class FirebaseBackend {
   _ls(k, v) { try { localStorage.setItem('jf_c_' + k, JSON.stringify(v)); } catch (e) {} }
   async _swr(key, fetcher, fallback, ms = 1200) {
     const cached = this._lg(key); let usedFb = false; if (this.slow && !this.dbOk) ms = 0;
-    const p = fetcher().then(v => { const changed = JSON.stringify(v) !== JSON.stringify(cached); this._ls(key, v); if ((cached != null || usedFb) && changed) { this.dbOk = true; dispatchEvent(new CustomEvent('jf:fresh', { detail: { key, value: v } })); } this.dbOk = true; return v; });
+    const sig = (x) => JSON.stringify(x, (k, val) => (k === 'views' || k === 'updatedAt' || k === 'clicks') ? undefined : val);
+    const p = fetcher().then(v => { const changed = sig(v) !== sig(cached); this._ls(key, v); if ((cached != null || usedFb) && changed) { this.dbOk = true; dispatchEvent(new CustomEvent('jf:fresh', { detail: { key, value: v } })); } this.dbOk = true; return v; });
     if (cached != null) { p.catch(e => console.warn(key, e.message)); return cached; }
     try { return await Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error('slow')), ms))]); }
     catch (e) { this.slow = true; p.catch(err => console.warn(key, err.message)); const fb = fallback ? fallback() : null; if (fb != null) { usedFb = true; return fb; } throw e; }
@@ -310,6 +318,12 @@ class FirebaseBackend {
   async adHit(id, kind) { try { await this.F.updateDoc(this._d('ads', id), { [kind]: this.F.increment(1) }); } catch (e) {} }
   async reviews(listingId) { const q = listingId ? this.F.query(this._c('reviews'), this.F.where('listingId', '==', listingId)) : this.F.query(this._c('reviews'), this.F.limit(300)); return (await this._swr('rev_' + (listingId || 'all'), () => this._docs(q), () => [])).sort((a, b) => b.at - a.at); }
   async addReview(r) { await this.F.addDoc(this._c('reviews'), this._clean({ ...r, uid: this.user.uid, name: this.user.name, at: now() })); emit(); }
+  async myReviews() { if (!this.user) return []; return this._docs(this.F.query(this._c('reviews'), this.F.where('uid', '==', this.user.uid))); }
+  async sendFeedback(f) { const d = this._clean({ ...f, userId: this.user.uid, name: this.user.name || '', email: this.user.email || '', status: 'new', createdAt: now() }); const r = await this.F.addDoc(this._c('feedback'), d); emit(); return { id: r.id, ...d }; }
+  async myFeedback() { if (!this.user) return []; return (await this._docs(this.F.query(this._c('feedback'), this.F.where('userId', '==', this.user.uid)))).sort((a, b) => b.createdAt - a.createdAt); }
+  async allFeedback() { return (await this._docs(this.F.query(this._c('feedback'), this.F.limit(500)))).sort((a, b) => b.createdAt - a.createdAt); }
+  async updateFeedback(id, p) { await this.F.updateDoc(this._d('feedback', id), this._clean({ ...p, updatedAt: now() })); emit(); }
+  async deleteFeedback(id) { await this.F.deleteDoc(this._d('feedback', id)); emit(); }
   async deleteReview(id) { await this.F.deleteDoc(this._d('reviews', id)); emit(); }
   // coupons & activity log
   async coupons() { return (await this._docs(this._c('coupons'))).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }
@@ -407,7 +421,7 @@ function seed() {
     u_seller: { uid: 'u_seller', name: 'Hodan Ali (manager)', email: 'manager@demo.app', role: 'seller', createdAt: d(800), _pw: 'demo123' },
     u_cust: { uid: 'u_cust', name: 'Abdi Warsame Hassan', email: 'customer@demo.app', role: 'customer', createdAt: d(700), _pw: 'demo123', phone: '+252 61 5555555', country: 'SO', region: 'Banadir', city: 'Mogadishu', street: 'Hodan district, near KM4 junction', mapLink: 'https://www.google.com/maps?q=2.0371,45.3438', lat: 2.0371, lng: 45.3438, lang: 'so', memberNo: 1002 },
   };
-  const shop = { id: 's_store', ownerId: 'u_seller', name: 'Joofane Honey', type: 'honey', status: 'active', description: 'Pure Somali Sidr and Qasil honey from the hills of Sanaag — delivered in Mogadishu within hours and shipped worldwide.', phone: '', country: 'SO', region: 'Banadir', city: 'Mogadishu', address: 'KM4, Maka Al-Mukarama Road', lat: 2.0371, lng: 45.3438, currency: 'USD', hours: 'Sat–Thu 7:00–22:00', color: '#b45309', createdAt: d(500), updatedAt: d(5), rating: 4.9,
+  const shop = { id: 's_store', ownerId: 'u_seller', name: 'Hooyo Honey', type: 'honey', status: 'active', description: 'Pure Somali Sidr and Qasil honey from the hills of Sanaag — delivered in Mogadishu within hours and shipped worldwide.', phone: '', country: 'SO', region: 'Banadir', city: 'Mogadishu', address: 'KM4, Maka Al-Mukarama Road', lat: 2.0371, lng: 45.3438, currency: 'USD', hours: 'Sat–Thu 7:00–22:00', color: '#b45309', createdAt: d(500), updatedAt: d(5), rating: 4.9,
     delivery: { pickup: { on: true, fee: 0 }, motorbike: { on: true, fee: 1.5 }, car: { on: true, fee: 3 }, truck: { on: true, fee: 15 }, courier: { on: true, fee: 25 } },
     shipsTo: ['*'], payments: { cod: true, evc: '', zaad: '', sahal: '', waafi: '', card: true, flutterwave: true, paystack: false } };
   let i = 0;
@@ -458,6 +472,6 @@ function seed() {
     stats: { visitors: 5320 },
     settings: { platform: { earningModel: 'free', commissionPct: 0, subscriptionFee: 0, autoApprove: false, storeOpen: true, lowStock: 10, closedMessage: '',
       cards: { welcome: { title: 'Welcome to the family, {name}!', message: 'Thank you for joining {store}. Enjoy pure Somali honey, delivered to your door anywhere in the world.', color: '#d97706', offer: 'Use code WELCOME10 for 10% off your first order.' }, thanks: { title: 'Thank you, {name}!', message: 'Your order is confirmed. We are preparing it with care — you can follow every step of the delivery in My orders.', color: '#16a34a' } },
-      pages: { about: 'Joofane Honey brings pure Sidr and Qasil honey from the mountains of Somalia to families and businesses — in Mogadishu within hours, and worldwide by courier.', faq: 'How fast is delivery? In Mogadishu, about 2 hours by motorbike. Worldwide, 3–10 days by courier.\nIs the honey pure? Yes — raw, unheated and lab-tested every harvest.\nHow do I pay? EVC Plus, ZAAD, Sahal, WAAFI, card or cash on delivery.', terms: 'Orders are confirmed once payment is verified (or on delivery for cash). Damaged items are replaced within 7 days.', privacy: 'We use your name, phone and address only to deliver your orders. We never sell your data. You can ask us to delete your account at any time.' }, freeOver: 50, flash: { name: 'Honey Week', pct: 10, cat: 'honey', ends: saleEnds }, announcement: 'Pure honey delivered today in Mogadishu · Shipped worldwide' } },
+      pages: { about: 'Hooyo Honey brings pure Sidr and Qasil honey from the mountains of Somalia to families and businesses — in Mogadishu within hours, and worldwide by courier.', faq: 'How fast is delivery? In Mogadishu, about 2 hours by motorbike. Worldwide, 3–10 days by courier.\nIs the honey pure? Yes — raw, unheated and lab-tested every harvest.\nHow do I pay? EVC Plus, ZAAD, Sahal, WAAFI, card or cash on delivery.', terms: 'Orders are confirmed once payment is verified (or on delivery for cash). Damaged items are replaced within 7 days.', privacy: 'We use your name, phone and address only to deliver your orders. We never sell your data. You can ask us to delete your account at any time.' }, freeOver: 50, flash: { name: 'Honey Week', pct: 10, cat: 'honey', ends: saleEnds }, announcement: 'Pure honey delivered today in Mogadishu · Shipped worldwide' } },
   };
 }

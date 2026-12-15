@@ -5,7 +5,7 @@ import { S, isAdmin } from './state.js';
 import { APP } from './config.js';
 import { render, routeTo, reqTag } from './app.js';
 
-const after = (fn) => setTimeout(fn, 0);
+const after = (fn) => (window.__after ? window.__after(fn) : setTimeout(fn, 0));
 
 // ================= OPEN / EDIT A SHOP =================
 export async function viewSell(id) {
@@ -34,7 +34,7 @@ export async function viewSell(id) {
   return `<h1>${id ? 'Store settings' : 'Set up your store'}</h1><p class="muted">Address, map location, delivery options, countries you ship to and how customers pay.</p>
   <form id="shopf" class="grid2 mt" style="align-items:start"><div>
     <div class="card pad"><h3>${ic('store', 'sm')} Business</h3>
-      <label class="f">Business name</label><input class="in" name="name" required maxlength="70" value="${esc(s.name || '')}" placeholder="Joofane Honey">
+      <label class="f">Business name</label><input class="in" name="name" required maxlength="70" value="${esc(s.name || '')}" placeholder="Hooyo Honey">
       <label class="f">What do you sell?</label><select class="in" name="type">${CATEGORIES.map(c => `<option value="${c.id}" ${s.type === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
       <label class="f">About your business</label><textarea class="in" name="description" maxlength="1500">${esc(s.description || '')}</textarea>
       <div class="grid2" style="gap:10px"><div><label class="f">Logo</label><div class="row"><span id="logoPv">${safeUrl(s.logo) ? `<img src="${esc(s.logo)}" style="width:64px;height:64px;object-fit:cover;border-radius:12px">` : ''}</span><label class="btn ghost sm">${ic('upload', 'sm')}Upload<input type="file" accept="image/*" id="logoIn" hidden></label></div><input type="hidden" name="logo" value="${esc(s.logo || '')}"></div>
