@@ -551,14 +551,16 @@ route(/^\/receipt\/(.+)$/, async ([, id]) => {
   <article class="rcpt">
     <div class="r-h"><div class="r-brand"><span class="r-mk">${brandMark()}</span><div><b>${esc(st.brandName || APP.name)}</b><small>${esc(st.brandSub || APP.sub)}</small></div></div>
       <div class="r-title"><h2>RECEIPT</h2><span>#${esc(no)}</span></div></div>
+    <div class="r-top"><div class="r-info">
     <div class="r-meta"><div><small>Date</small><b>${esc(when)}</b></div><div><small>Status</small><b>${esc(STATUS[o.status]?.[0] || o.status)}</b></div><div><small>Payment</small><b>${esc((PAY[o.payment?.method]?.name || o.payment?.method || '').split(' —')[0])}</b><span class="r-pay ${o.paymentStatus === 'paid' ? 'ok' : ''}">${esc(o.paymentStatus === 'paid' ? 'PAID' : o.paymentStatus === 'pending_verification' ? 'CHECKING' : 'NOT PAID')}</span></div></div>
     <div class="r-two"><div><small>Billed to</small><b>${esc(o.buyerName || S.user.name || '')}</b><div>${esc(o.buyerPhone || '')}</div><div>${esc(o.buyerEmail || '')}</div></div>
       <div><small>Deliver to</small><b>${esc([A.street, A.city].filter(Boolean).join(', '))}</b><div>${esc([A.region, countryName(A.country)].filter(Boolean).join(', '))}</div>${A.notes ? `<div>${esc(A.notes)}</div>` : ''}<div>${esc(VEHICLES[o.delivery?.method]?.name || '')}</div></div></div>
+    </div>
+    <aside class="r-qrs">${qrSvg(receiptLink(id), { size: 132, dark: '#1c1917', level: 'Q', label: 'Receipt QR code' })}<b>Scan to verify</b><span>Order #${esc(no)}</span></aside></div>
     <table class="r-t"><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>
       ${(o.items || []).map(i => `<tr><td>${esc(i.title)}</td><td>${+i.qty}</td><td>${money(i.price, cur)}</td><td>${money(i.price * i.qty, cur)}</td></tr>`).join('')}</tbody></table>
     <div class="r-tot"><div><span>Subtotal</span><b>${money(sub, cur)}</b></div>${disc ? `<div><span>Discount${o.coupon?.code ? ' (' + esc(o.coupon.code) + ')' : ''}</span><b>−${money(disc, cur)}</b></div>` : ''}<div><span>Delivery</span><b>${money(fee, cur)}</b></div><div class="r-grand"><span>Total</span><b>${money(o.total, cur)}</b></div></div>
     ${o.sellerNote ? `<p class="r-note"><b>Note:</b> ${esc(o.sellerNote)}</p>` : ''}
-    <div class="r-qr">${qrSvg(receiptLink(id), { size: 112, dark: '#1c1917', label: 'Receipt QR code' })}<div><b>Scan to verify</b><span>Scan this code with any phone camera to open this receipt and check the order online.</span><small>Order #${esc(no)}</small></div></div>
     <div class="r-f"><b>Thank you for your order!</b><div>${esc([APP.address, APP.phone, APP.email].filter(Boolean).join(' · '))}</div><div>${esc(location.host)}</div></div>
   </article>`;
 });
@@ -609,7 +611,7 @@ route(/^\/order\/(.+)$/, async ([, id], q) => {
   after(() => { const c = $('#cancel'); if (c) c.onclick = async () => { if (await confirmBox('Cancel this order?')) { await api.updateOrder(id, { status: 'cancelled' }, 'Cancelled by buyer'); toast('Order cancelled'); render(); } }; });
   return `<a class="muted small" href="#/orders">${ic('left', 'sm')} My orders</a>
   <div class="row between wrapf mt"><h1>Order #${esc(id.slice(-6).toUpperCase())}</h1><div class="row">${statusTag(o.status)}${payTag(o.paymentStatus)}</div></div>
-  <a class="btn ghost mt" href="#/receipt/${esc(id)}">${ic('receipt', 'sm')} Print receipt / Save PDF</a>
+  <a class="rq-card mt" href="#/receipt/${esc(id)}"><div class="grow"><b>${ic('receipt', 'sm')} Your receipt</b><span>Order #${esc(id.slice(-6).toUpperCase())} · ${money(o.total, o.currency)}</span><span class="btn sm" style="margin-top:10px">${ic('receipt', 'sm')} Print receipt / Save PDF</span></div><div class="rq-code">${qrSvg(receiptLink(id), { size: 104, dark: '#1c1917', level: 'Q', label: 'Receipt QR code' })}<small>Scan to verify</small></div></a>
   ${o.status !== 'cancelled' ? `<div class="card pad mt"><div class="row between wrapf"><h3 style="margin:0">${ic('star', 'sm')} Rate your items</h3><a class="small" style="color:var(--brand);font-weight:600" href="#/feedback?order=${esc(id)}">${ic('send', 'sm')} Send feedback</a></div>
     <p class="small muted" style="margin:4px 0 6px">${o.status === 'delivered' ? 'Your order was delivered. How was it?' : 'Rate what you bought. Your stars help other customers.'}</p>
     ${(o.items || []).map(i => `<div class="rateit" data-item="${esc(i.id)}"><b class="small">${esc(i.title)}</b>${rated[i.id] ? `<span class="rdone">${'★'.repeat(rated[i.id])}<i>${'★'.repeat(5 - rated[i.id])}</i> You rated this</span>` : `<div class="fstars sm">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-rs="${n}" aria-label="${n} stars">★</button>`).join('')}</div><div class="rmore row" hidden><input class="in" maxlength="300" placeholder="A few words (optional)"><button class="btn sm" data-rsend>${ic('check', 'sm')}Send</button></div>`}</div>`).join('')}</div>` : ''}

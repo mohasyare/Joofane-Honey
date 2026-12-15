@@ -805,3 +805,15 @@ svg.qr{display:block;border-radius:10px}
 .prof-head .pqr{position:absolute;right:14px;top:14px}
 .prof-head>.grow{padding-right:88px}
 @media (max-width:420px){.prof-head .pqr svg.qr{width:64px;height:64px}}
+/* receipt: paper and QR side by side */
+.r-top{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:start;margin-bottom:6px}
+.r-info .r-meta{margin-top:0}
+.r-qrs{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px;border:1.5px solid #f1e7da;border-radius:14px;background:#fffaf3;text-align:center}
+.r-qrs svg.qr{width:132px;height:132px;border-radius:6px}
+.r-qrs b{font-size:12.5px;color:#1c1917;margin-top:2px}.r-qrs span{font-size:11px;color:#c2410c;font-weight:700}
+@media (max-width:480px){.r-top{gap:10px}.r-info .r-meta{grid-template-columns:1fr}.r-qrs{padding:7px}.r-qrs svg.qr{width:104px;height:104px}}
+@media print{.r-top{grid-template-columns:1fr auto}.r-qrs{background:#fff}}
+.rq-card{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:18px;background:var(--card,rgba(255,255,255,.06));border:1px solid var(--line,rgba(255,255,255,.1));color:inherit;text-decoration:none}
+.rq-card b{display:flex;align-items:center;gap:6px;font-size:15px}.rq-card span{display:block;font-size:13px;color:var(--muted)}.rq-card .btn{display:inline-flex;color:#fff}
+.rq-code{background:#fff;border-radius:14px;padding:6px 6px 4px;display:flex;flex-direction:column;align-items:center;flex:0 0 auto}
+.rq-code svg.qr{width:96px;height:96px}.rq-code small{color:#57534e;font-size:10px;font-weight:700}
