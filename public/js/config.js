@@ -6,12 +6,13 @@
 //     only in this browser) — handy for testing the design.
 // ============================================================
 export const firebaseConfig = {
-  apiKey: "AIzaSyDpIRbigwR3w1W6sgEppj_FDGwTprMr7u8",
-  authDomain: "glossy-caldron-rnzsc.firebaseapp.com",
-  projectId: "glossy-caldron-rnzsc",
-  storageBucket: "glossy-caldron-rnzsc.firebasestorage.app",
-  messagingSenderId: "876056639622",
-  appId: "1:876056639622:web:7e23fb6b6f3c31d3a07907",
+  apiKey: "AIzaSyDjPSLXFOK2eGtg9JbsX_8O48YG619Q50Q",
+  authDomain: "hooyo-honey.firebaseapp.com",
+  projectId: "hooyo-honey",
+  storageBucket: "hooyo-honey.firebasestorage.app",
+  messagingSenderId: "282147791038",
+  appId: "1:282147791038:web:4ed5ca83ebb44ac2633eef",
+  measurementId: "G-DH5JNK8Y32",
 };
 
 // Region where your Cloud Functions are deployed (see functions/index.js)
