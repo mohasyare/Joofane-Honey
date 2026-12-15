@@ -120,8 +120,10 @@ async function paintVisitors() {
 // ---------------- router ----------------
 const routes = [];
 const route = (re, fn) => routes.push([re, fn]);
-let renderId = 0;
-export async function render() {
+let renderId = 0, freshT;
+// soft = quiet refresh (new data arrived): no grey boxes, keep the scroll position
+export async function render(soft = false) {
+  if (soft && soft.type) soft = false; // called by hashchange event
   const id = ++renderId;
   const [path, qs] = (location.hash.slice(1) || '/').split('?');
   const q = Object.fromEntries(new URLSearchParams(qs || ''));
@@ -131,10 +133,12 @@ export async function render() {
   for (const [re, fn] of routes) {
     const m = path.match(re);
     if (m) {
-      view().innerHTML = `<div class="skel" style="height:220px"></div><div class="grid mt">${'<div class="skel" style="height:240px"></div>'.repeat(4)}</div>`;
-      try { const html = await fn(m, q, id); if (id !== renderId) return; if (typeof html === "string") view().innerHTML = html; }
-      catch (e) { console.error(e); if (id === renderId) view().innerHTML = errorBox(e); }
-      window.scrollTo(0, 0); return;
+      const y = window.scrollY;
+      // grey placeholders only if the page takes a moment (no flash on fast pages)
+      const sk = soft ? 0 : setTimeout(() => { if (id === renderId) view().innerHTML = `<div class="skel" style="height:220px"></div><div class="grid mt">${'<div class="skel" style="height:240px"></div>'.repeat(4)}</div>`; }, 150);
+      try { const html = await fn(m, q, id); clearTimeout(sk); if (id !== renderId) return; if (typeof html === "string") view().innerHTML = html; }
+      catch (e) { clearTimeout(sk); console.error(e); if (id === renderId && !soft) view().innerHTML = errorBox(e); }
+      window.scrollTo(0, soft ? y : 0); return;
     }
   }
   view().innerHTML = `<div class="empty">${ic('search')}<h2>Page not found</h2><p><a class="btn mt" href="#/">Go home</a></p></div>`;
@@ -818,14 +822,14 @@ async function boot() {
   view().innerHTML = '<div class="card pad" style="text-align:center;margin:40px auto;max-width:420px"><div class="spin"></div><p class="muted">Loading the store…</p></div>';
   try { await T(api.init(), 20000, 'The app could not connect to Firebase. Check your internet connection and try again.'); } catch (e) { console.error(e); fail(e); return; }
   S.settings = await T(api.settings(), 3000, 'settings timeout').catch(() => ({})); setCategories(S.settings.categories); paintBrand();
-  addEventListener('jf:fresh', (ev) => { if (ev.detail?.key === 'settings' && ev.detail.value) { S.settings = { ...S.settings, ...ev.detail.value }; setCategories(S.settings.categories); paintBrand(); } S.cache.t = 0; const h = location.hash || '#/'; const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (!busy && !document.querySelector('.modal-bg, .drawer') && /^#\/($|browse|p\/|wholesale|\?)/.test(h)) render(); });
+  addEventListener('jf:fresh', (ev) => { clearTimeout(freshT); if (ev.detail?.key === 'settings' && ev.detail.value) { S.settings = { ...S.settings, ...ev.detail.value }; setCategories(S.settings.categories); paintBrand(); } S.cache.t = 0; const h = location.hash || '#/'; const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName); if (!busy && !document.querySelector('.modal-bg, .drawer') && /^#\/($|browse|p\/|wholesale|\?)/.test(h)) freshT = setTimeout(() => render(true), 250); });
   api.reviews().then((RV) => { const m = {}, n = {}; for (const r of RV) { m[r.listingId] = (m[r.listingId] || 0) + r.rating; n[r.listingId] = (n[r.listingId] || 0) + 1; } window.__ratings = Object.fromEntries(Object.keys(m).map(k => [k, m[k] / n[k]])); }).catch(() => {});
   if (S.settings.announcement) $('#ann').textContent = S.settings.announcement;
   onData(() => { S.cache.t = 0; });
   let first = true;
   api.onAuth((u) => {
     S.user = u; paintUser(); mergeAccountLists(u);
-    if (first) { first = false; render(); } else render();
+    if (first) { first = false; render(); } else render(true);
     // every new account gets the big welcome card once (email or Google sign-up)
     try { if (u && u.createdAt && Date.now() - u.createdAt < 15 * 60000 && !localStorage.getItem('jf_wc_' + u.uid)) setTimeout(() => S.user && !document.querySelector('.wcard') && welcomeCard(S.user), 900); } catch (e) {}
   });
