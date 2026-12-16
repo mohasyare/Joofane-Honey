@@ -41,18 +41,5 @@
       "source": "/p/:id",
       "destination": "/api/seo?type=product&id=:id"
     }
-  ],
-  "redirects": [
-    {
-      "source": "/:path(.*)",
-      "has": [
-        {
-          "type": "host",
-          "value": "www.hooyo-honey.com"
-        }
-      ],
-      "destination": "https://hooyo-honey.com/:path",
-      "permanent": true
-    }
   ]
 }
