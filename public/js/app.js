@@ -456,7 +456,8 @@ route(/^\/checkout\/(.+)$/, async ([, shopId]) => {
   const freeOver = +(S.settings.freeOver || 0), feeFor = (dm) => { if (!dm) return 0; const f = +(shop.delivery[dm].fee || 0); return freeOver && dm !== 'courier' && sub - disc >= freeOver ? 0 : f; };
   const sub = g.items.reduce((s, i) => s + i.price * i.qty, 0);
   const dOpts = Object.entries(VEHICLES).filter(([k]) => shop.delivery?.[k]?.on);
-  const pOpts = Object.entries(PAY).filter(([k]) => shop.payments?.[k]);
+  const auto = (await api.payReady().catch(() => ({}))).ready && (shop.currency || 'USD').toUpperCase() === 'USD';
+  const pOpts = Object.entries(PAY).filter(([k, v]) => shop.payments?.[k] || (auto && v.manual && shop.payments?.[k] !== false));
   const ships = shop.shipsTo || [];
   const prof = S.user;
   after(() => {
@@ -470,10 +471,10 @@ route(/^\/checkout\/(.+)$/, async ([, shopId]) => {
       const fo = $('#freeo'); if (fo) fo.innerHTML = !freeOver || dm === 'courier' ? '' : sub - disc >= freeOver ? `<span style="color:var(--ok)">${ic('check', 'sm')} You get free delivery</span>` : `Add ${money(freeOver - (sub - disc), shop.currency)} more for free delivery`; $('#tot').textContent = money(sub - disc + fee, shop.currency);
       $('#discrow').hidden = !disc; $('#disc').textContent = '−' + money(disc, shop.currency);
       $$('.opt').forEach(o => o.classList.toggle('on', o.querySelector('input').checked));
-      const pm = f.pmethod?.value; $('#payinfo').innerHTML = pm && PAY[pm].manual ? `<div class="card pad mt" style="background:var(--brand-soft)"><b>Send ${money(sub - disc + fee, shop.currency)} by ${esc(PAY[pm].name)} to:</b><div style="font-size:24px;font-weight:800;margin:6px 0">${esc(shop.payments[pm])}</div><div class="small muted">Then type the reference / transaction ID from your SMS below. The shop checks it before sending your order.</div><label class="f">SMS reference</label><input class="in" name="ref" required placeholder="e.g. 8A21XK"></div>` : pm && PAY[pm].online ? `<p class="small muted mt">${ic('lock', 'sm')} You'll be sent to a secure payment page. We never see your card number.</p>` : pm === 'cod' ? `<p class="small muted mt">Pay the driver when your order arrives.</p>` : '';
+      const pm = f.pmethod?.value; const keep = f.payphone?.value; $('#payinfo').innerHTML = pm && PAY[pm].manual && auto ? `<div class="card pad mt paybox"><div class="row" style="gap:10px"><span class="gi">${ic('wallet')}</span><div><b>Pay ${money(sub - disc + fee, shop.currency)} instantly with ${esc(PAY[pm].name)}</b><div class="small muted">After you place the order, a payment request comes to this number. Enter your PIN on the phone to approve — the money goes straight to ${esc(storeName())}.</div></div></div><label class="f">${esc(PAY[pm].name)} number</label><input class="in" name="payphone" type="tel" inputmode="tel" required placeholder="61 xxx xxxx" value="${esc(keep || f.phone.value || '')}"><div class="small muted mt">${ic('shield', 'sm')} Secure · WaafiPay · no card or PIN is ever saved</div></div>` : pm && PAY[pm].manual ? `<div class="card pad mt" style="background:var(--brand-soft)"><b>Send ${money(sub - disc + fee, shop.currency)} by ${esc(PAY[pm].name)} to:</b><div style="font-size:24px;font-weight:800;margin:6px 0">${esc(shop.payments[pm])}</div><div class="small muted">Then type the reference / transaction ID from your SMS below. The shop checks it before sending your order.</div><label class="f">SMS reference</label><input class="in" name="ref" required placeholder="e.g. 8A21XK"></div>` : pm && PAY[pm].online ? `<p class="small muted mt">${ic('lock', 'sm')} You'll be sent to a secure payment page. We never see your card number.</p>` : pm === 'cod' ? `<p class="small muted mt">Pay the driver when your order arrives.</p>` : '';
       const ok = !ships.length || ships.includes('*') || ships.includes(f.country.value); $('#shipwarn').hidden = ok; $('#place').disabled = !ok;
     };
-    f.onchange = (e) => { if (!['ref', 'code'].includes(e.target.name)) upd(); }; upd();
+    f.onchange = (e) => { if (!['ref', 'code', 'payphone'].includes(e.target.name)) upd(); }; upd();
     $('#applyc').onclick = async () => {
       const code = f.code.value.trim().toUpperCase(); if (!code) return;
       const c = await api.coupon(code).catch(() => null); const msg = $('#cmsg');
@@ -497,12 +498,13 @@ route(/^\/checkout\/(.+)$/, async ([, shopId]) => {
           items: g.items.map(i => ({ id: i.id, title: i.title, price: i.price, qty: i.qty, kind: i.kind || 'product', bookingAt: i.bookingAt || null })),
           subtotal: sub, deliveryFee: fee, discount: disc, coupon: coupon || null, total: Math.round((sub - disc + fee) * 100) / 100,
           address: { country: d.country, region: d.region || '', city: d.city, street: d.street, notes: d.notes || '', lat: d.lat ? +d.lat : null, lng: d.lng ? +d.lng : null, mapLink: (isMapLink(d.mapLink) || parseMapLink(d.mapLink)) ? d.mapLink : '' },
-          delivery: { method: dm || 'pickup', fee }, payment: { method: pm, reference: d.ref || '' },
-          paymentStatus: PAY[pm].manual ? 'pending_verification' : 'unpaid',
+          delivery: { method: dm || 'pickup', fee }, payment: { method: pm, reference: d.ref || '', ...(PAY[pm].manual && auto ? { auto: true, phone: d.payphone || '' } : {}) },
+          paymentStatus: PAY[pm].manual && !auto ? 'pending_verification' : 'unpaid',
         });
         api.updateProfile({ phone: d.phone, country: d.country, region: d.region || '', city: d.city, street: d.street, ...(d.mapLink ? { mapLink: d.mapLink, lat: d.lat ? +d.lat : null, lng: d.lng ? +d.lng : null } : {}) }).catch(() => {});
         cart.clearShop(shopId);
         if (PAY[pm].online) { toast('Opening secure payment…'); await api.startCardPayment(ord.id, PAY[pm].provider); }
+        if (PAY[pm].manual && auto) { await payFlow(ord, d.payphone); go('#/order/' + ord.id + '?thanks=1'); return; }
         toast('Order placed!', 'ok'); go('#/order/' + ord.id + '?thanks=1');
       } catch (err) { toast(err.message, 'bad'); btn.disabled = false; btn.textContent = 'Place order'; }
     };
@@ -595,6 +597,8 @@ route(/^\/order\/(.+)$/, async ([, id], q) => {
   if (!S.user) return needLogin();
   const o = await api.order(id); if (!o) throw new Error('Order not found.');
   const shop = await api.shop(o.shopId).catch(() => null);
+  const payAuto = PAY[o.payment?.method]?.manual && o.paymentStatus !== 'paid' && (o.currency || 'USD').toUpperCase() === 'USD' ? (await api.payReady().catch(() => ({}))).ready : false;
+  after(() => { const b = $('#paynow'); if (b) b.onclick = async () => { await payFlow(o, o.payment?.phone || o.buyerPhone || S.user.phone || '', true); render(); }; });
   const steps = ['pending', 'confirmed', 'packed', 'out_for_delivery', 'delivered'];
   const idx = o.status === 'cancelled' ? -1 : steps.indexOf(o.status);
   const myRv = o.status !== 'cancelled' ? await api.myReviews().catch(() => []) : [];
@@ -629,6 +633,8 @@ route(/^\/order\/(.+)$/, async ([, id], q) => {
       <div class="row between small"><span>Delivery</span><b>${money(o.deliveryFee, o.currency)}</b></div>${o.discount ? `<div class="row between small" style="color:var(--ok)"><span>Discount ${esc(o.coupon?.code || '')}</span><b>−${money(o.discount, o.currency)}</b></div>` : ''}
       <div class="row between" style="font-size:20px;border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><span>Total</span><b>${money(o.total, o.currency)}</b></div>
       <div class="li mt">${ic('wallet')}<div class="grow">${esc(PAY[o.payment?.method]?.name || o.payment?.method || '')}${o.payment?.reference ? `<div class="small muted">Ref: ${esc(o.payment.reference)}</div>` : ''}</div>${payTag(o.paymentStatus)}</div>
+      ${o.paymentStatus !== 'paid' && PAY[o.payment?.method]?.manual && o.status !== 'cancelled' && o.buyerId === S.user.uid && payAuto ? `<button class="btn block mt" id="paynow">${ic('wallet', 'sm')}Pay ${money(o.total, o.currency)} now with ${esc(PAY[o.payment.method].name)}</button>` : ''}
+      ${o.payment?.transactionId ? `<div class="small muted mt">${ic('check', 'sm')} Transaction ID <b class="mono">${esc(o.payment.transactionId)}</b>${o.payment.paidAt ? ' · ' + fmtDate(o.payment.paidAt) : ''}</div>` : ''}
       ${o.paymentStatus === 'unpaid' && PAY[o.payment?.method]?.online && o.status !== 'cancelled' ? `<button class="btn block mt" data-act="pay" data-id="${esc(id)}" data-prov="${esc(PAY[o.payment.method].provider)}">${ic('lock', 'sm')}Pay now</button>` : ''}
       ${o.status === 'pending' && o.buyerId === S.user.uid ? `<button class="btn ghost block mt" id="cancel">Cancel order</button>` : ''}</div>
     <p class="small muted mt">Placed ${fmtDate(o.createdAt)} · Updated ${ago(o.updatedAt || o.createdAt)}</p></div></div>`;
@@ -688,6 +694,33 @@ export const SKEP = '<svg viewBox="0 0 48 40" fill="none" stroke="currentColor" 
 export const brandMark = () => { const l = safeUrl(S.settings.logo); return l ? `<img src="${esc(l)}" alt="">` : SKEP; };
 const cardBrand = () => `<span class="mk">${brandMark()}</span><div><b>${esc(S.settings.brandName || APP.name)}</b><small>${esc(S.settings.brandSub || APP.sub)}</small></div>`;
 // ---------------- QR CODES (real, scannable) ----------------
+// ---------------- REAL MOBILE MONEY: request → PIN on the phone → paid ----------------
+export function payFlow(o, phone, ask) {
+  return new Promise((done) => {
+    const name = PAY[o.payment?.method]?.name || 'mobile money', amt = money(o.total, o.currency);
+    const start = (num) => {
+      const close = modal('Pay ' + amt, `<div class="payw"><div class="payw-ph">${ic('wallet')}<i></i><i></i></div>
+        <h3>Check your phone</h3><p>A payment request for <b>${amt}</b> from <b>${esc(storeName())}</b> was sent to <b>${esc(num)}</b> (${esc(name)}).</p>
+        <ol class="small muted"><li>Wait for the pop-up on your phone (a few seconds).</li><li>Check the amount and enter your <b>PIN</b>.</li><li>Keep this screen open — it updates by itself.</li></ol>
+        <div class="payw-bar"><span></span></div></div>`, () => {}, { lock: true });
+      api.waafiPay(o.id, num).then((r) => {
+        close();
+        if (r && r.ok) return modal('Payment received', `<div class="payok">${ic('check')}<h3>Paid ${esc(money(r.amount ?? o.total, o.currency))}</h3><p class="muted">Thank you! ${esc(storeName())} has received your money.</p>${r.transactionId ? `<div class="li">${ic('receipt', 'sm')}<span class="grow small">Transaction ID</span><b class="mono">${esc(r.transactionId)}</b></div>` : ''}</div><button class="btn block mt" data-close>${ic('check', 'sm')}Done</button>`, (m, c) => { m.querySelector('[data-close]').onclick = () => { c(); done(true); }; confetti(m); });
+        const pend = r && r.pending;
+        modal(pend ? 'Waiting for approval' : 'Payment not completed', `<div class="payno ${pend ? 'wait' : ''}">${ic(pend ? 'clock' : 'x')}<p>${esc(r?.error || 'The payment was not completed.')}</p></div>
+          <div class="row mt" style="gap:8px">${pend ? '' : `<button class="btn grow" data-again>${ic('wallet', 'sm')}Try again</button>`}<button class="btn ghost grow" data-close>${pend ? 'OK' : 'Later'}</button></div>
+          ${pend ? '' : `<p class="small muted center mt">You can also pay later from <b>My orders</b>.</p>`}`, (m, c) => {
+          m.querySelector('[data-close]').onclick = () => { c(); done(false); };
+          const ag = m.querySelector('[data-again]'); if (ag) ag.onclick = () => { c(); askNum(); };
+        });
+      }).catch((e) => { close(); toast(e.message, 'bad'); done(false); });
+    };
+    const askNum = () => modal('Pay ' + amt + ' with ' + name, `<form id="pf"><label class="f">${esc(name)} number</label><input class="in" name="n" type="tel" inputmode="tel" required value="${esc(phone || '')}" placeholder="61 xxx xxxx"><p class="small muted">A request comes to this phone — approve it with your PIN.</p><button class="btn block mt">${ic('send', 'sm')}Send payment request</button></form>`, (m, c) => {
+      m.querySelector('#pf').onsubmit = (e) => { e.preventDefault(); const n = e.target.n.value.trim(); phone = n; c(); start(n); };
+    });
+    if (ask || !phone) askNum(); else start(phone);
+  });
+}
 export const siteBase = () => location.origin + location.pathname.replace(/index\.html$/, '');
 export const memberLink = (u) => `${siteBase()}#/member/${encodeURIComponent(u.uid)}`;
 export const receiptLink = (id) => `${siteBase()}#/receipt/${encodeURIComponent(id)}`;

@@ -1,0 +1,7 @@
+{
+  "name": "hooyo-honey",
+  "private": true,
+  "description": "Hooyo Honey — © Joofane Systems. Static app in public/, payment server in api/.",
+  "engines": { "node": ">=20" },
+  "dependencies": { "firebase-admin": "^12.7.0" }
+}

@@ -158,11 +158,11 @@ export function toast(msg, type = '') {
   const t = document.createElement('div'); t.className = 'toast ' + type; t.innerHTML = (type === 'ok' ? ic('check') : type === 'bad' ? ic('x') : ic('bell')) + `<span>${esc(msg)}</span>`;
   $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3800);
 }
-export function modal(title, body, onMount) {
+export function modal(title, body, onMount, opts = {}) {
   const bg = document.createElement('div'); bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><div class="mh"><h3>${esc(title)}</h3><button class="x" aria-label="Close">${ic('x')}</button></div><div class="mb">${body}</div></div>`;
+  bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><div class="mh"><h3>${esc(title)}</h3>${opts.lock ? '' : `<button class="x" aria-label="Close">${ic('x')}</button>`}</div><div class="mb">${body}</div></div>`;
   const close = () => bg.remove();
-  bg.addEventListener('click', e => { if (e.target === bg) close(); }); bg.querySelector('.x').onclick = close;
+  if (!opts.lock) { bg.addEventListener('click', e => { if (e.target === bg) close(); }); bg.querySelector('.x').onclick = close; }
   document.body.appendChild(bg); onMount && onMount(bg.querySelector('.mb'), close); return close;
 }
 export const confirmBox = (text) => new Promise(res => {

@@ -817,3 +817,24 @@ svg.qr{display:block;border-radius:10px}
 .rq-card b{display:flex;align-items:center;gap:6px;font-size:15px}.rq-card span{display:block;font-size:13px;color:var(--muted)}.rq-card .btn{display:inline-flex;color:#fff}
 .rq-code{background:#fff;border-radius:14px;padding:6px 6px 4px;display:flex;flex-direction:column;align-items:center;flex:0 0 auto}
 .rq-code svg.qr{width:96px;height:96px}.rq-code small{color:#57534e;font-size:10px;font-weight:700}
+
+/* ---- real mobile money ---- */
+.paybox{border:1.5px solid rgba(34,197,94,.35);background:linear-gradient(180deg,rgba(34,197,94,.10),rgba(34,197,94,.03))}
+.paybox .gi{background:#16a34a;color:#fff}
+.payw{text-align:center;padding:6px 2px}
+.payw-ph{position:relative;width:86px;height:86px;margin:6px auto 14px;border-radius:26px;background:linear-gradient(135deg,#ffb347,#f28a1a);display:grid;place-items:center;color:#fff}
+.payw-ph svg{width:40px;height:40px}
+.payw-ph i{position:absolute;inset:-8px;border-radius:32px;border:2px solid rgba(242,138,26,.5);animation:payp 1.8s ease-out infinite}
+.payw-ph i+i{animation-delay:.9s}
+@keyframes payp{from{transform:scale(.9);opacity:1}to{transform:scale(1.35);opacity:0}}
+.payw h3{margin:0 0 6px;font-size:21px}.payw ol{text-align:left;margin:12px auto 4px;max-width:300px;padding-left:20px;line-height:1.7}
+.payw-bar{height:5px;border-radius:9px;background:rgba(127,127,127,.2);overflow:hidden;margin-top:14px}
+.payw-bar span{display:block;height:100%;width:40%;border-radius:9px;background:linear-gradient(90deg,#f28a1a,#f5c84b);animation:payb 1.4s ease-in-out infinite}
+@keyframes payb{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
+.payok,.payno{text-align:center;padding:8px 0}
+.payok>svg,.payno>svg{width:64px;height:64px;padding:16px;border-radius:50%;background:#16a34a;color:#fff;box-sizing:border-box}
+.payno>svg{background:#dc2626}.payno.wait>svg{background:#d97706}
+.payok h3{font-size:24px;margin:12px 0 4px}.payok .li{margin-top:14px;text-align:left}
+.paycon{border:1.5px solid rgba(220,38,38,.3)}.paycon.on{border-color:rgba(34,197,94,.4);background:linear-gradient(180deg,rgba(34,197,94,.08),transparent)}
+.paycon .gi{background:var(--brand,#f28a1a);color:#fff}.paycon.on .gi{background:#16a34a}
+.paycon details ol{line-height:1.7;padding-left:20px}.paycon code{font-size:12px}

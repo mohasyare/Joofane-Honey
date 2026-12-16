@@ -28,7 +28,7 @@ function editOrder(o) {
     const calc = () => { const items = (o.items || []).map((i, k) => ({ ...i, qty: Math.max(0, Math.floor(+f['q' + k].value || 0)), price: Math.max(0, +f['p' + k].value || 0) })).filter(i => i.qty > 0); const sub = Math.round(items.reduce((t, i) => t + i.price * i.qty, 0) * 100) / 100; const fee = Math.max(0, +f.fee.value || 0), d = Math.max(0, +f.disc.value || 0); return { items, sub, fee, d, tot: Math.max(0, Math.round((sub - d + fee) * 100) / 100) }; };
     const show = () => { m.querySelector('#eot').textContent = 'New total: ' + money(calc().tot, o.currency); }; f.oninput = show; show();
     f.onsubmit = async (e) => { e.preventDefault(); const c = calc(); if (!c.items.length) return toast('Keep at least one item, or set the order to Cancelled', 'bad');
-      try { await api.updateOrder(o.id, { items: c.items, subtotal: c.sub, deliveryFee: c.fee, discount: c.d, total: c.tot, buyerName: f.name.value.trim(), buyerPhone: f.phone.value.trim(), address: { ...A, city: f.city.value.trim(), street: f.street.value.trim() }, sellerNote: f.note.value.trim() });
+      try { await api.updateOrder(o.id, { adminEdited: true, items: c.items, subtotal: c.sub, deliveryFee: c.fee, discount: c.d, total: c.tot, buyerName: f.name.value.trim(), buyerPhone: f.phone.value.trim(), address: { ...A, city: f.city.value.trim(), street: f.street.value.trim() }, sellerNote: f.note.value.trim() });
         log(`Edited order #${o.id.slice(-6).toUpperCase()} — total ${money(c.tot, o.currency)}`); toast('Order saved', 'ok'); close(); render(); } catch (err) { console.error(err); toast('Could not save: ' + (err.code || err.message), 'bad'); } };
   });
 }
@@ -55,7 +55,7 @@ export async function viewAdmin(tab = 'overview') {
   const low = +(settings.lowStock ?? 10);
   const lowItems = listings.filter(l => l.kind !== 'service' && (l.stock ?? 0) <= low);
   const pendingOrders = orders.filter(o => o.status === 'pending'), verify = orders.filter(o => o.paymentStatus === 'pending_verification' && o.status !== 'cancelled'), newReq = reqs.filter(r => r.status === 'new');
-  const TABS = [['overview', 'chart', 'Dashboard'], ['products', 'box', 'Products'], ['inventory', 'grid', 'Inventory', lowItems.length], ['orders', 'receipt', 'Orders', pendingOrders.length], ['delivery', 'truck', 'Delivery board', orders.filter(o => ['confirmed', 'packed', 'out_for_delivery'].includes(o.status)).length], ['customers', 'users', 'Customers'], ['wholesale', 'truck', 'Wholesale', newReq.length], ['coupons', 'tag', 'Discounts'], ['ads', 'sparkle', 'Ads'], ['reviews', 'star', 'Reviews'], ['reports', 'chart', 'Reports'], ['branding', 'sparkle', 'Branding'], ['users', 'users', 'People'], ['content', 'edit', 'Content'], ['settings', 'settings', 'Settings'], ['feedback', 'send', 'Feedback', FB.filter(x => (x.status || 'new') === 'new').length], ['activity', 'history', 'Activity']];
+  const TABS = [['overview', 'chart', 'Dashboard'], ['products', 'box', 'Products'], ['inventory', 'grid', 'Inventory', lowItems.length], ['orders', 'receipt', 'Orders', pendingOrders.length], ['payments', 'wallet', 'Payments', verify.length], ['delivery', 'truck', 'Delivery board', orders.filter(o => ['confirmed', 'packed', 'out_for_delivery'].includes(o.status)).length], ['customers', 'users', 'Customers'], ['wholesale', 'truck', 'Wholesale', newReq.length], ['coupons', 'tag', 'Discounts'], ['ads', 'sparkle', 'Ads'], ['reviews', 'star', 'Reviews'], ['reports', 'chart', 'Reports'], ['branding', 'sparkle', 'Branding'], ['users', 'users', 'People'], ['content', 'edit', 'Content'], ['settings', 'settings', 'Settings'], ['feedback', 'send', 'Feedback', FB.filter(x => (x.status || 'new') === 'new').length], ['activity', 'history', 'Activity']];
   if (api.mode === 'firebase' && shop && /joofane/i.test(shop.name || '') && !window.__renamed) {
     window.__renamed = true;
     (async () => { try {
@@ -278,6 +278,58 @@ export async function viewAdmin(tab = 'overview') {
   }
 
   // ---------------- REPORTS ----------------
+  else if (tab === 'payments') {
+    const q = qs(), f = q.get('f') || 'all', term = (q.get('q') || '').toLowerCase();
+    const [PAYS, pr] = await Promise.all([api.allPayments().catch(() => []), api.payReady().catch(() => ({ ready: false }))]);
+    const live = orders.filter(o => o.status !== 'cancelled');
+    const amt = (o) => +(o.payment?.paidAmount ?? o.total) || 0;
+    const when = (o) => o.payment?.paidAt || o.updatedAt || o.createdAt;
+    const paid = live.filter(o => o.paymentStatus === 'paid'), check = live.filter(o => o.paymentStatus === 'pending_verification'), unpaid = live.filter(o => o.paymentStatus === 'unpaid' && o.payment?.method !== 'cod'), cod = live.filter(o => o.payment?.method === 'cod' && o.paymentStatus !== 'paid');
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0); const m0 = new Date(d0.getFullYear(), d0.getMonth(), 1).getTime();
+    const today = paid.filter(o => when(o) >= d0.getTime()), month = paid.filter(o => when(o) >= m0);
+    const autoPaid = paid.filter(o => o.payment?.provider === 'waafipay' || o.payment?.transactionId);
+    const failed = PAYS.filter(x => x.status === 'failed' || x.status === 'unknown');
+    const vals = [...Array(14)].map((_, i) => { const s = d0.getTime() - (13 - i) * DAY; return sum(paid.filter(o => when(o) >= s && when(o) < s + DAY), amt); });
+    const labels = [...Array(14)].map((_, i) => { const d = new Date(d0.getTime() - (13 - i) * DAY); return d.getDate() + '/' + (d.getMonth() + 1); });
+    const byM = {}; for (const o of paid) { const k = o.payment?.method || '?'; byM[k] = (byM[k] || 0) + amt(o); }
+    const pool = f === 'paid' ? paid : f === 'check' ? check : f === 'unpaid' ? unpaid : f === 'cod' ? cod : live;
+    const R = pool.filter(o => !term || `${o.id} ${o.buyerName} ${o.buyerPhone} ${o.payment?.phone} ${o.payment?.reference} ${o.payment?.transactionId}`.toLowerCase().includes(term)).sort((x, y) => when(y) - when(x));
+    const modeTag = pr.ready ? `<span class="tag ok">● ON${pr.mode === 'live' ? ' · LIVE' : pr.mode === 'sandbox' ? ' · TEST (sandbox)' : ' · DEMO'}</span>` : '<span class="tag bad">● OFF</span>';
+    body = `<div class="card pad mt paycon ${pr.ready ? 'on' : ''}"><div class="row wrapf between" style="gap:10px"><div class="row" style="gap:12px"><span class="gi">${ic('wallet')}</span><div><b>Automatic mobile money — EVC Plus · ZAAD · Sahal · WAAFI</b><div class="small muted">${pr.ready ? 'Customers approve with their PIN. The money goes straight into your WaafiPay merchant account and the order is marked Paid by itself.' : 'Customers send money by hand and type the SMS reference; you confirm each one below.'}</div></div></div>${modeTag}</div>
+      ${pr.ready ? (pr.mode === 'sandbox' ? `<p class="small mt" style="color:var(--warn)">${ic('shield', 'sm')} Test mode: no real money moves. Set <code>WAAFI_MODE</code> to <code>live</code> in Vercel to take real payments.</p>` : '') : `<details class="mt"><summary class="small"><b>How to switch it on</b></summary><ol class="small">
+        <li>Open a <b>WaafiPay merchant account</b> for the store (WAAFI / Hormuud / Telesom offices). You receive a <b>Merchant UID</b>, <b>API User ID</b> and <b>API Key</b>.</li>
+        <li>Firebase → Project settings → Service accounts → <b>Generate new private key</b> (a JSON file).</li>
+        <li>Vercel → hooyo-honey → Settings → <b>Environment Variables</b>: add <code>WAAFI_MERCHANT_UID</code>, <code>WAAFI_API_USER_ID</code>, <code>WAAFI_API_KEY</code>, <code>WAAFI_MODE</code> = <code>sandbox</code> (test) or <code>live</code>, and <code>FIREBASE_SERVICE_ACCOUNT</code> = the whole JSON. Then delete the JSON file from your phone.</li>
+        <li>Vercel → Deployments → <b>Redeploy</b>. This card turns green.</li></ol></details>`}</div>
+    <div class="kpis mt">
+      <div class="kpi"><div class="k">${ic('wallet', 'sm')}Money received</div><div class="v">${$m(sum(paid, amt))}</div><div class="small muted">${paid.length} paid orders</div></div>
+      <div class="kpi"><div class="k">${ic('calendar', 'sm')}Today</div><div class="v">${$m(sum(today, amt))}</div><div class="small muted">${today.length} payments</div></div>
+      <div class="kpi"><div class="k">${ic('chart', 'sm')}This month</div><div class="v">${$m(sum(month, amt))}</div><div class="small muted">${month.length} payments</div></div>
+      <a class="kpi" href="${link('payments', { f: 'check' })}"><div class="k">${ic('clock', 'sm')}Waiting to check</div><div class="v" style="color:var(--warn)">${$m(sum(check, amt))}</div><div class="small muted">${check.length} to confirm</div></a>
+      <a class="kpi" href="${link('payments', { f: 'unpaid' })}"><div class="k">${ic('x', 'sm')}Not paid yet</div><div class="v">${$m(sum(unpaid, amt))}</div><div class="small muted">${unpaid.length} orders${failed.length ? ' · ' + failed.length + ' failed tries' : ''}</div></a>
+      <a class="kpi" href="${link('payments', { f: 'cod' })}"><div class="k">${ic('cash', 'sm')}Cash to collect</div><div class="v">${$m(sum(cod, amt))}</div><div class="small muted">${cod.length} cash on delivery</div></a>
+    </div>
+    <div class="grid2 mt"><div class="card pad"><h3 style="margin-top:0">Money in — last 14 days</h3>${columns(vals, labels, $m)}</div>
+      <div class="card pad"><h3 style="margin-top:0">By payment method</h3>${bars(Object.entries(byM).sort((x, y) => y[1] - x[1]).map(([k, v]) => [esc((PAY[k]?.name || k).split(' —')[0]), v]), $m, '#16a34a')}<p class="small muted mt">${autoPaid.length} paid automatically · ${paid.length - autoPaid.length} confirmed by hand</p></div></div>
+    <div class="row wrapf between mt"><form id="pf2" class="row grow" style="max-width:420px"><input class="in" name="q" placeholder="Search name, phone, reference, transaction…" value="${esc(q.get('q') || '')}"><button class="btn ghost">${ic('search', 'sm')}</button></form><button class="btn ghost" id="pexp">${ic('download', 'sm')}Export</button></div>
+    <div class="chips mt">${[['all', 'All'], ['paid', 'Paid'], ['check', 'Waiting to check'], ['unpaid', 'Not paid'], ['cod', 'Cash on delivery']].map(([k, t]) => `<a class="chip ${f === k ? 'on' : ''}" href="${link('payments', { f: k })}">${t}</a>`).join('')}</div>
+    <div class="card mt scrollx"><table class="tbl"><thead><tr><th>Date</th><th>Order</th><th>Customer</th><th>Method</th><th>Phone · reference</th><th>Transaction ID</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>
+      ${R.map(o => `<tr><td class="small">${fmtDate(when(o))}</td><td><a href="#/receipt/${esc(o.id)}"><b>#${esc(o.id.slice(-6).toUpperCase())}</b></a></td><td class="small"><b>${esc(o.buyerName || '')}</b><div class="muted">${esc(o.buyerPhone || '')}</div></td>
+        <td class="small">${esc((PAY[o.payment?.method]?.name || o.payment?.method || '').split(' —')[0])}${o.payment?.auto ? ' <span class="tag ok" style="font-size:10px">AUTO</span>' : ''}</td>
+        <td class="small mono">${esc(o.payment?.phone || '')}${o.payment?.reference ? `<div class="muted">${esc(o.payment.reference)}</div>` : ''}</td><td class="small mono">${esc(o.payment?.transactionId || '—')}</td>
+        <td><b>${money(amt(o), o.currency)}</b></td><td>${payTag(o.paymentStatus)}</td>
+        <td class="row" style="gap:6px">${o.paymentStatus === 'pending_verification' ? `<button class="btn ok sm" data-pok="${esc(o.id)}">${ic('check', 'sm')}Received</button><button class="btn ghost sm" data-pno="${esc(o.id)}">${ic('x', 'sm')}Not received</button>` : o.paymentStatus !== 'paid' ? `<button class="btn ghost sm" data-pok="${esc(o.id)}">${ic('check', 'sm')}Mark paid</button>` : `<a class="btn ghost sm" href="#/receipt/${esc(o.id)}">🧾</a>`}</td></tr>`).join('') || `<tr><td colspan="9" class="muted center">No payments here yet.</td></tr>`}
+    </tbody></table></div>
+    ${failed.length ? `<div class="card pad mt"><h3 style="margin-top:0">${ic('x', 'sm')} Payment tries that did not go through</h3>${failed.slice(0, 20).map(x => `<div class="li"><div class="grow small"><b>#${esc(String(x.orderId || '').slice(-6).toUpperCase())} · ${esc(x.buyerName || '')}</b> · ${esc(x.wallet || x.method || '')} ${esc(x.phone || '')}<div class="muted">${esc(x.responseMsg || x.error || x.status)}${x.responseCode ? ' (' + esc(x.responseCode) + ')' : ''}</div></div><b>${money(x.amount, x.currency)}</b><span class="small muted" style="margin-left:8px">${fmtDate(x.createdAt)}</span></div>`).join('')}</div>` : ''}`;
+    after(() => {
+      $('#pf2').onsubmit = (e) => { e.preventDefault(); location.hash = link('payments', { q: e.target.q.value.trim() }); };
+      $$('[data-pok]').forEach(b => b.onclick = async () => { const o = orders.find(x => x.id === b.dataset.pok); if (!o || !(await confirmBox(`Confirm you received ${money(o.total, o.currency)} for order #${o.id.slice(-6).toUpperCase()}?`))) return;
+        await api.updateOrder(o.id, { paymentStatus: 'paid', payment: { ...o.payment, paidAmount: +o.total, paidAt: Date.now(), confirmedBy: S.user.name || S.user.email || '' } }); log(`Payment received ${money(o.total, o.currency)} — order #${o.id.slice(-6).toUpperCase()}`); toast('Marked as paid', 'ok'); render(); });
+      $$('[data-pno]').forEach(b => b.onclick = async () => { const o = orders.find(x => x.id === b.dataset.pno); if (!o || !(await confirmBox('Mark this payment as NOT received? The customer will see "Not paid".'))) return;
+        await api.updateOrder(o.id, { paymentStatus: 'unpaid', sellerNote: 'We could not find your payment. Please check the reference or pay again.' }); log(`Payment not received — order #${o.id.slice(-6).toUpperCase()}`); toast('Marked as not paid'); render(); });
+      $('#pexp').onclick = () => exportCSV('payments', ['Date', 'Order', 'Customer', 'Phone', 'Method', 'Wallet number', 'Reference', 'Transaction ID', 'Amount', 'Currency', 'Status'], R.map(o => [new Date(when(o)).toISOString(), o.id, o.buyerName, o.buyerPhone, PAY[o.payment?.method]?.name || o.payment?.method, o.payment?.phone || '', o.payment?.reference || '', o.payment?.transactionId || '', amt(o), o.currency, o.paymentStatus]));
+    });
+  }
   else if (tab === 'reports') {
     const days = +(qs().get('d') || 30), from = Date.now() - days * DAY;
     const P = paidOrders(orders).filter(o => o.createdAt >= from), all = orders.filter(o => o.createdAt >= from);

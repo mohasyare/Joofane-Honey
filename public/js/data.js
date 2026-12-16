@@ -103,6 +103,18 @@ class DemoBackend {
     if (patch.status && patch.status !== o.status) n.history = [...(o.history || []), { status: patch.status, at: now(), note: note || '' }];
     return this._put('orders', n);
   }
+  // ---- real mobile money (WaafiPay). Demo: approves after a short wait so the flow can be tried.
+  async payReady() { return { ready: true, mode: 'demo' }; }
+  async waafiPay(orderId, phone) {
+    const o = this.db.orders[orderId]; if (!o) throw new Error('Order not found');
+    await new Promise(r => setTimeout(r, 2600));
+    const id = 'pay_' + uid8(), tx = 'DEMO' + Math.floor(Math.random() * 1e9);
+    this.db.payments = this.db.payments || {};
+    this.db.payments[id] = { id, orderId, buyerId: o.buyerId, buyerName: o.buyerName, provider: 'waafipay', mode: 'demo', method: o.payment?.method, wallet: o.payment?.method, phone: String(phone).replace(/\D/g, ''), amount: o.total, currency: o.currency, referenceId: 'HY-' + orderId, transactionId: tx, status: 'paid', createdAt: now(), paidAt: now() };
+    await this.updateOrder(orderId, { paymentStatus: 'paid', payment: { ...o.payment, provider: 'waafipay', phone, transactionId: tx, paidAmount: o.total, paidAt: now(), auto: true } });
+    return { ok: true, state: 'APPROVED', transactionId: tx, amount: o.total };
+  }
+  async allPayments() { this._admin(); return this._list('payments').sort((a, b) => b.createdAt - a.createdAt); }
   async startCardPayment(orderId, provider) { // demo: simulate success
     await new Promise(r => setTimeout(r, 900));
     await this.updateOrder(orderId, { paymentStatus: 'paid', payment: { ...this.db.orders[orderId].payment, provider, reference: 'DEMO-' + uid8().toUpperCase() } });
@@ -310,6 +322,25 @@ class FirebaseBackend {
     if (patch.status && patch.status !== o.status) p.history = this.F.arrayUnion({ status: patch.status, at: now(), note: note || '' });
     await this.F.updateDoc(this._d('orders', id), p); emit();
   }
+  // ---- real mobile money (WaafiPay) through the store's server at /api/waafi
+  async payReady() {
+    if (this._pr && Date.now() - this._pr.at < 60000) return this._pr.v;
+    let v = { ready: false };
+    try { const r = await fetch('/api/waafi', { cache: 'no-store' }); if (r.ok && /json/.test(r.headers.get('content-type') || '')) v = await r.json(); } catch (e) {}
+    this._pr = { at: Date.now(), v }; return v;
+  }
+  async waafiPay(orderId, phone) {
+    const u = this.auth.currentUser; if (!u) throw new Error('Please sign in again.');
+    const tok = await u.getIdToken();
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 95000);
+    try {
+      const r = await fetch('/api/waafi', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ orderId, phone }), signal: ctl.signal });
+      const j = await r.json().catch(() => ({ error: 'The payment server did not answer.' }));
+      emit(); if (!r.ok && !j.error) j.error = 'Payment failed (' + r.status + ')'; return j;
+    } catch (e) { return { ok: false, pending: true, error: 'No answer yet. If money left your wallet, the store will confirm it.' }; }
+    finally { clearTimeout(t); }
+  }
+  async allPayments() { return (await this._docs(this.F.query(this._c('payments'), this.F.limit(500)))).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }
   async startCardPayment(orderId, provider) {
     await this._fns(); const call = this.Fn.httpsCallable(this.fns, 'createCheckout');
     const r = await call({ orderId, provider, returnUrl: location.origin + location.pathname + '#/order/' + orderId });

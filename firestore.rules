@@ -68,7 +68,8 @@ service cloud.firestore {
         && shopActive(request.resource.data.shopId)
         && request.resource.data.sellerId == shopDoc(request.resource.data.shopId).data.ownerId
         && request.resource.data.items is list && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 50
-        && request.resource.data.total is number && request.resource.data.total > 0;
+        && request.resource.data.total is number && request.resource.data.total > 0
+        && !('adminEdited' in request.resource.data);
       allow update: if isAdmin()
         // the shop: progress, delivery details; may confirm money it received by mobile money / cash
         || (ownsShop(resource.data.shopId)
