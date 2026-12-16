@@ -301,6 +301,7 @@ export async function viewAdmin(tab = 'overview') {
         <li>Firebase → Project settings → Service accounts → <b>Generate new private key</b> (a JSON file).</li>
         <li>Vercel → hooyo-honey → Settings → <b>Environment Variables</b>: add <code>WAAFI_MERCHANT_UID</code>, <code>WAAFI_API_USER_ID</code>, <code>WAAFI_API_KEY</code>, <code>WAAFI_MODE</code> = <code>sandbox</code> (test) or <code>live</code>, and <code>FIREBASE_SERVICE_ACCOUNT</code> = the whole JSON. Then delete the JSON file from your phone.</li>
         <li>Vercel → Deployments → <b>Redeploy</b>. This card turns green.</li></ol></details>`}</div>
+    <div class="card pad mt"><label class="row" style="gap:10px;align-items:center"><input type="checkbox" id="cardon" ${settings.cardPayments === true ? 'checked' : ''}><span><b>Card payments (Stripe / Flutterwave / Paystack)</b><div class="small muted">Turn on only after the payment server (Cloud Functions, Blaze plan) and the provider keys are set up. While off, customers don't see card options.</div></span></label></div>
     <div class="kpis mt">
       <div class="kpi"><div class="k">${ic('wallet', 'sm')}Money received</div><div class="v">${$m(sum(paid, amt))}</div><div class="small muted">${paid.length} paid orders</div></div>
       <div class="kpi"><div class="k">${ic('calendar', 'sm')}Today</div><div class="v">${$m(sum(today, amt))}</div><div class="small muted">${today.length} payments</div></div>
@@ -322,6 +323,7 @@ export async function viewAdmin(tab = 'overview') {
     </tbody></table></div>
     ${failed.length ? `<div class="card pad mt"><h3 style="margin-top:0">${ic('x', 'sm')} Payment tries that did not go through</h3>${failed.slice(0, 20).map(x => `<div class="li"><div class="grow small"><b>#${esc(String(x.orderId || '').slice(-6).toUpperCase())} · ${esc(x.buyerName || '')}</b> · ${esc(x.wallet || x.method || '')} ${esc(x.phone || '')}<div class="muted">${esc(x.responseMsg || x.error || x.status)}${x.responseCode ? ' (' + esc(x.responseCode) + ')' : ''}</div></div><b>${money(x.amount, x.currency)}</b><span class="small muted" style="margin-left:8px">${fmtDate(x.createdAt)}</span></div>`).join('')}</div>` : ''}`;
     after(() => {
+      $('#cardon').onchange = async (e) => { await api.saveSettings({ cardPayments: e.target.checked }); S.settings = await api.settings(); log('Card payments ' + (e.target.checked ? 'ON' : 'OFF')); toast('Saved', 'ok'); };
       $('#pf2').onsubmit = (e) => { e.preventDefault(); location.hash = link('payments', { q: e.target.q.value.trim() }); };
       $$('[data-pok]').forEach(b => b.onclick = async () => { const o = orders.find(x => x.id === b.dataset.pok); if (!o || !(await confirmBox(`Confirm you received ${money(o.total, o.currency)} for order #${o.id.slice(-6).toUpperCase()}?`))) return;
         await api.updateOrder(o.id, { paymentStatus: 'paid', payment: { ...o.payment, paidAmount: +o.total, paidAt: Date.now(), confirmedBy: S.user.name || S.user.email || '' } }); log(`Payment received ${money(o.total, o.currency)} — order #${o.id.slice(-6).toUpperCase()}`); toast('Marked as paid', 'ok'); render(); });

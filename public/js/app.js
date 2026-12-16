@@ -457,7 +457,7 @@ route(/^\/checkout\/(.+)$/, async ([, shopId]) => {
   const sub = g.items.reduce((s, i) => s + i.price * i.qty, 0);
   const dOpts = Object.entries(VEHICLES).filter(([k]) => shop.delivery?.[k]?.on);
   const auto = (await api.payReady().catch(() => ({}))).ready && (shop.currency || 'USD').toUpperCase() === 'USD';
-  const pOpts = Object.entries(PAY).filter(([k, v]) => shop.payments?.[k] || (auto && v.manual && shop.payments?.[k] !== false));
+  const pOpts = Object.entries(PAY).filter(([k, v]) => v.online ? (shop.payments?.[k] && S.settings.cardPayments === true) : (shop.payments?.[k] || (auto && v.manual && shop.payments?.[k] !== false)));
   const ships = shop.shipsTo || [];
   const prof = S.user;
   after(() => {
@@ -503,7 +503,7 @@ route(/^\/checkout\/(.+)$/, async ([, shopId]) => {
         });
         api.updateProfile({ phone: d.phone, country: d.country, region: d.region || '', city: d.city, street: d.street, ...(d.mapLink ? { mapLink: d.mapLink, lat: d.lat ? +d.lat : null, lng: d.lng ? +d.lng : null } : {}) }).catch(() => {});
         cart.clearShop(shopId);
-        if (PAY[pm].online) { toast('Opening secure payment…'); await api.startCardPayment(ord.id, PAY[pm].provider); }
+        if (PAY[pm].online) { toast('Opening secure payment…'); try { await api.startCardPayment(ord.id, PAY[pm].provider); } catch (e) { toast('Card payment is not available right now. Your order is saved — choose another way to pay with the store.', 'bad'); go('#/order/' + ord.id); return; } }
         if (PAY[pm].manual && auto) { await payFlow(ord, d.payphone); go('#/order/' + ord.id + '?thanks=1'); return; }
         toast('Order placed!', 'ok'); go('#/order/' + ord.id + '?thanks=1');
       } catch (err) { toast(err.message, 'bad'); btn.disabled = false; btn.textContent = 'Place order'; }
@@ -635,7 +635,7 @@ route(/^\/order\/(.+)$/, async ([, id], q) => {
       <div class="li mt">${ic('wallet')}<div class="grow">${esc(PAY[o.payment?.method]?.name || o.payment?.method || '')}${o.payment?.reference ? `<div class="small muted">Ref: ${esc(o.payment.reference)}</div>` : ''}</div>${payTag(o.paymentStatus)}</div>
       ${o.paymentStatus !== 'paid' && PAY[o.payment?.method]?.manual && o.status !== 'cancelled' && o.buyerId === S.user.uid && payAuto ? `<button class="btn block mt" id="paynow">${ic('wallet', 'sm')}Pay ${money(o.total, o.currency)} now with ${esc(PAY[o.payment.method].name)}</button>` : ''}
       ${o.payment?.transactionId ? `<div class="small muted mt">${ic('check', 'sm')} Transaction ID <b class="mono">${esc(o.payment.transactionId)}</b>${o.payment.paidAt ? ' · ' + fmtDate(o.payment.paidAt) : ''}</div>` : ''}
-      ${o.paymentStatus === 'unpaid' && PAY[o.payment?.method]?.online && o.status !== 'cancelled' ? `<button class="btn block mt" data-act="pay" data-id="${esc(id)}" data-prov="${esc(PAY[o.payment.method].provider)}">${ic('lock', 'sm')}Pay now</button>` : ''}
+      ${o.paymentStatus === 'unpaid' && PAY[o.payment?.method]?.online && S.settings.cardPayments === true && o.status !== 'cancelled' ? `<button class="btn block mt" data-act="pay" data-id="${esc(id)}" data-prov="${esc(PAY[o.payment.method].provider)}">${ic('lock', 'sm')}Pay now</button>` : ''}
       ${o.status === 'pending' && o.buyerId === S.user.uid ? `<button class="btn ghost block mt" id="cancel">Cancel order</button>` : ''}</div>
     <p class="small muted mt">Placed ${fmtDate(o.createdAt)} · Updated ${ago(o.updatedAt || o.createdAt)}</p></div></div>`;
 });
