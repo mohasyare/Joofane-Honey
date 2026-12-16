@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/waafi
+
+Sitemap: https://hooyo-honey.com/sitemap.xml

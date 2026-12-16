@@ -22,6 +22,37 @@
   "functions": {
     "api/waafi.js": {
       "maxDuration": 90
+    },
+    "api/seo.js": {
+      "maxDuration": 15,
+      "includeFiles": "public/index.html"
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/seo?type=sitemap"
+    },
+    {
+      "source": "/shop",
+      "destination": "/api/seo?type=shop"
+    },
+    {
+      "source": "/p/:id",
+      "destination": "/api/seo?type=product&id=:id"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/:path(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.hooyo-honey.com"
+        }
+      ],
+      "destination": "https://hooyo-honey.com/:path",
+      "permanent": true
+    }
+  ]
 }
